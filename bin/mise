@@ -343,7 +343,13 @@ __mise_bootstrap
 UDB_ROOT=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
 _mise_shim_dir="${UDB_ROOT}/.tmp/mise-shim-${MISE_INSTALL_PATH##*/}"
 mkdir -p "$_mise_shim_dir"
-ln -sf "$MISE_INSTALL_PATH" "$_mise_shim_dir/mise"
+# Runs started together share this link, so it is replaced only by a rename, which is atomic.
+# `ln -sf` is not atomic everywhere: uutils ln (Ubuntu 26.04) removes the link and then creates
+# it, and a run that loses that race fails with "Already exists".
+if [ "$(readlink "$_mise_shim_dir/mise" 2>/dev/null || true)" != "$MISE_INSTALL_PATH" ]; then
+  ln -s "$MISE_INSTALL_PATH" "$_mise_shim_dir/mise.$$"
+  mv -f "$_mise_shim_dir/mise.$$" "$_mise_shim_dir/mise"
+fi
 export PATH="$_mise_shim_dir:$PATH"
 
 exec -a "$0" "$MISE_INSTALL_PATH" "$@"
