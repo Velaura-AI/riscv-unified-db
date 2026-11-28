@@ -13,6 +13,7 @@ require "fileutils"
 # so requiring it here is safe.
 require_relative "../gen_gem_versions"
 require_relative "test_check_schema_versions"
+require_relative "test_bin_mise"
 
 UDB_ROOT_REAL = Pathname.new(__FILE__).dirname.parent.parent.parent.realpath
 
