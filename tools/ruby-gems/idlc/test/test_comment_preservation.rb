@@ -140,4 +140,66 @@ class TestCommentPreservation < Minitest::Test
     assert_equal 1, duped.leading_comments.length
     refute_same stmt.leading_comments, duped.leading_comments, "dup should have independent comment array"
   end
+
+  # ---------------------------------------------------------------------------
+  # Comment block opening a body (spec rule 4) and blank lines
+  # ---------------------------------------------------------------------------
+
+  def test_header_comment_block_is_attached_whole
+    body = ts_ast("# one\n# two\n# three\nx = 1;\ny = 2;")
+    assert_equal ["# one", "# two", "# three"], body.stmts[0].leading_comments.map { |c| c.to_idl.chomp }
+  end
+
+  def test_header_comment_block_precedes_statement_list_comments
+    body = ts_ast("# header\nx = 1;")
+    assert_equal ["# header"], body.stmts[0].leading_comments.map { |c| c.to_idl.chomp }
+    refute body.stmts[0].blank_line_before, "the first statement of a body never has a blank line before it"
+  end
+
+  def test_blank_line_inside_header_block_is_recorded
+    body = ts_ast("# one\n\n# two\nx = 1;")
+    comments = body.stmts[0].leading_comments
+    assert_equal 2, comments.length
+    refute comments[0].blank_line_before
+    assert comments[1].blank_line_before
+  end
+
+  def test_block_opening_comment_with_blank_line_is_leading
+    src = "if (a == 1) {\n  # explains the block\n\n  x = 1;\n}"
+    if_ast = ts_ast(src).stmts[0]
+    assert_equal ["# explains the block"], if_ast.if_body.stmts[0].leading_comments.map { |c| c.to_idl.chomp }
+  end
+
+  def test_blank_line_before_statement
+    stmts = ts_ast("x = 1;\n\ny = 2;\nz = 3;").stmts
+    refute stmts[0].blank_line_before
+    assert stmts[1].blank_line_before
+    refute stmts[2].blank_line_before
+  end
+
+  def test_blank_line_before_statement_with_leading_comment_is_measured_at_the_comment
+    stmts = ts_ast("x = 1;\n\n# about y\ny = 2;").stmts
+    assert stmts[1].blank_line_before
+    stmts = ts_ast("x = 1;\n# about y\ny = 2;").stmts
+    refute stmts[1].blank_line_before
+  end
+
+  def test_blank_line_before_statement_inside_block
+    if_ast = ts_ast("if (a == 1) {\n  x = 1;\n\n  y = 2;\n}").stmts[0]
+    assert if_ast.if_body.stmts[1].blank_line_before
+  end
+
+  def test_own_line_marks_trailing_comments
+    src = "x = 1;  # first\n         # second\ny = 2;"
+    trailing = ts_ast(src).stmts[0].trailing_comments
+    refute trailing[0].own_line, "eol comment shares the statement's line"
+    assert trailing[1].own_line
+  end
+
+  def test_copy_trivia_from_copies_blank_line
+    stmts = ts_ast("x = 1;\n\n# c\ny = 2;").stmts
+    copy = Idl::NoopAst.new.copy_trivia_from(stmts[1])
+    assert copy.blank_line_before
+    assert_equal ["# c"], copy.leading_comments.map { |c| c.to_idl.chomp }
+  end
 end

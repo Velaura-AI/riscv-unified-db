@@ -384,7 +384,7 @@ module Idl
     def prune(symtab, forced_type: nil)
       pruned_action = action.prune(symtab)
 
-      new_stmt = StatementAst.new(input, interval, pruned_action).copy_comments_from(self)
+      new_stmt = StatementAst.new(input, interval, pruned_action).copy_trivia_from(self)
       # pruned_action.freeze_tree(symtab) unless pruned_action.frozen?
 
       pruned_action.add_symbol(symtab) if pruned_action.declaration?
@@ -649,7 +649,7 @@ module Idl
         end
       end
       value_else(value_result) do
-        ConditionalReturnStatementAst.new(input, interval, return_expression.prune(symtab), condition.prune(symtab)).copy_comments_from(self)
+        ConditionalReturnStatementAst.new(input, interval, return_expression.prune(symtab), condition.prune(symtab)).copy_trivia_from(self)
       end
     end
   end
@@ -664,7 +664,7 @@ module Idl
             pruned_action.execute(symtab) if pruned_action.executable?
           end
 
-          return StatementAst.new(input, interval, pruned_action).copy_comments_from(self)
+          return StatementAst.new(input, interval, pruned_action).copy_trivia_from(self)
         else
           return NoopAst.new
         end
@@ -678,7 +678,7 @@ module Idl
         end
         # Condition is unknown, so the assignment may not have run; nullify to prevent leakage
         pruned_action.nullify_assignments(symtab)
-        ConditionalStatementAst.new(input, interval, pruned_action, condition.prune(symtab)).copy_comments_from(self)
+        ConditionalStatementAst.new(input, interval, pruned_action, condition.prune(symtab)).copy_trivia_from(self)
       end
     end
   end
@@ -926,7 +926,7 @@ module Idl
     def always_terminates? = true
 
     def prune(symtab, forced_type: nil)
-      ReturnStatementAst.new(input, interval, return_expression.prune(symtab)).copy_comments_from(self)
+      ReturnStatementAst.new(input, interval, return_expression.prune(symtab)).copy_trivia_from(self)
     end
   end
 

@@ -104,6 +104,10 @@ module Idl
     # @return [Array<CommentAst>] Comments that trail this node on the same line
     attr_reader :trailing_comments
 
+    # @return [Boolean] true when the source has an empty line before this node's first printed
+    #   line (its first leading comment, if it has any). Set by TsAstBuilder, carried by prune.
+    attr_accessor :blank_line_before
+
     def attach_leading_comment(c)  = @leading_comments  << c
     def attach_trailing_comment(c) = @trailing_comments << c
 
@@ -282,6 +286,7 @@ module Idl
       @children.each { |child| child.instance_variable_set(:@parent, self) }
       @leading_comments  = []
       @trailing_comments = []
+      @blank_line_before = false
     end
 
     def initialize_copy(orig)
@@ -290,9 +295,12 @@ module Idl
       @trailing_comments = orig.trailing_comments.dup
     end
 
-    def copy_comments_from(other)
+    # Copies +other+'s comments and blank line onto this node (prune's rebuilt nodes, and the
+    # taken body that replaces an `if`). Returns self.
+    def copy_trivia_from(other)
       other.leading_comments.each  { |c| attach_leading_comment(c) }
       other.trailing_comments.each { |c| attach_trailing_comment(c) }
+      @blank_line_before = other.blank_line_before
       self
     end
 
@@ -7163,9 +7171,14 @@ module Idl
     def initialize(input, interval, text)
       super(input, interval, EMPTY_ARRAY)
       @text = text
+      @own_line = true
     end
 
     def text_value = @text
+
+    # @return [Boolean] false when the comment shares a line with the code before it (an
+    #   end-of-line comment); set by TsAstBuilder.
+    attr_accessor :own_line
 
     # @!macro type_check
     def type_check(symtab, strict:); end

@@ -37,10 +37,10 @@ module Idl
 
     # --- Transparent wrappers ------------------------------------------------
 
-    # Comments are extras and appear as named children; skip them to find content.
-    # Any comment nodes that immediately precede the content node (with no blank
-    # line between) are attached as leading comments on the first statement of the
-    # returned body, matching how attach_comments_to_siblings works inside a block.
+    # Comments are extras and appear as named children; skip them to find content. The whole run
+    # of comments before the content is the first statement's leading block (spec rule 4), ahead of
+    # any leading comments the statement list itself attached; the first statement of a body has
+    # no blank line before it.
     def visit_source_file(node)
       ts_kids = all_named_children(node)
       content_idx = ts_kids.index { |c| c.type != :comment }
@@ -49,12 +49,10 @@ module Idl
       result = visit(ts_kids[content_idx])
 
       if result.respond_to?(:stmts) && result.stmts.any?
-        leading = ts_kids[0...content_idx].select { |c| c.type == :comment }
         first_stmt = result.stmts.first
-        leading.each do |c|
-          next if blank_line_between?(c.end_point.row, ts_kids[content_idx].start_point.row)
-          first_stmt.attach_leading_comment(CommentAst.new(@source, iv(c), node_text(c)))
-        end
+        header = (0...content_idx).map { |k| comment_ast(ts_kids, k) }
+        first_stmt.leading_comments.unshift(*header)
+        first_stmt.blank_line_before = false
       end
 
       result
@@ -135,6 +133,7 @@ module Idl
       ts_kids  = all_named_children(node)
       ast_kids = ts_kids.reject { |c| c.type == :comment }.map { |c| visit(c) }
       attach_comments_to_siblings(ts_kids, ast_kids)
+      mark_blank_lines(ts_kids, ast_kids)
       FunctionBodyAst.new(@source, iv(node), ast_kids)
     end
 
@@ -333,6 +332,7 @@ module Idl
       ts_kids  = all_named_children(block_node)
       ast_kids = ts_kids.reject { |c| c.type == :comment }.filter_map { |c| visit(c) }
       attach_comments_to_siblings(ts_kids, ast_kids)
+      mark_blank_lines(ts_kids, ast_kids)
       ast_kids
     end
 
@@ -402,7 +402,8 @@ module Idl
     # Uses the prettier blank-line heuristic:
     #   - same start row as preceding sibling's end row  → trailing of preceding
     #   - no blank line between run's last comment and following sibling → leading of following
-    #   - otherwise → trailing of preceding (or dangling/ignored if no preceding node)
+    #   - otherwise → trailing of preceding; a run with no preceding sibling is leading of the
+    #     following one, blank line or not
     #
     # ts_kids  - Array of TreeSitter::Node (all named children, including comments)
     # ast_kids - Array of AstNode (built from the non-comment ts_kids, in order)
@@ -446,7 +447,7 @@ module Idl
         preceding_ast = preceding_ts_idx ? ast_kids[ast_idx[preceding_ts_idx]] : nil
         following_ast = following_ts_idx ? ast_kids[ast_idx[following_ts_idx]] : nil
 
-        comment_asts = run.map { |c| CommentAst.new(@source, iv(c), node_text(c)) }
+        comment_asts = (run_start..run_end).map { |k| comment_ast(ts_kids, k) }
 
         eol_of_preceding = preceding_ast && ts_kids[preceding_ts_idx].end_point.row == first_comment.start_point.row
         # "} # comment" pattern: preceding ends with '}' and there's a following
@@ -457,7 +458,8 @@ module Idl
         if eol_of_preceding && !brace_label
           # Normal end-of-line comment: trailing of preceding sibling
           comment_asts.each { |c| preceding_ast.attach_trailing_comment(c) }
-        elsif following_ast && (brace_label || !blank_line_between?(last_comment.end_point.row, ts_kids[following_ts_idx].start_point.row))
+        elsif following_ast && (brace_label || preceding_ast.nil? ||
+                                !blank_line_between?(last_comment.end_point.row, ts_kids[following_ts_idx].start_point.row))
           # "} # label" pattern, or own-line comment(s) with no blank line before next sibling → leading
           comment_asts.each { |c| following_ast.attach_leading_comment(c) }
         elsif preceding_ast
@@ -470,6 +472,38 @@ module Idl
 
     def blank_line_between?(row_a, row_b)
       (row_b - row_a) > 1
+    end
+
+    # The CommentAst for ts_kids[idx], with own_line and blank_line_before read from tree-sitter
+    # rows relative to the previous sibling (none for the first child of a block).
+    def comment_ast(ts_kids, idx)
+      c = ts_kids[idx]
+      prev = idx.positive? ? ts_kids[idx - 1] : nil
+      CommentAst.new(@source, iv(c), node_text(c)).tap do |ast|
+        ast.own_line = prev.nil? || prev.end_point.row != c.start_point.row
+        ast.blank_line_before = !prev.nil? && blank_line_between?(prev.end_point.row, c.start_point.row)
+      end
+    end
+
+    # Sets blank_line_before on each statement built from +ts_kids+: measured at its first leading
+    # comment if it has one (attach_comments_to_siblings must run first), else at the statement.
+    # Same ts_kids -> ast_kids correspondence as attach_comments_to_siblings.
+    def mark_blank_lines(ts_kids, ast_kids)
+      ai = 0
+      ts_kids.each_with_index do |c, k|
+        next if c.type == :comment
+
+        ast = ast_kids[ai]
+        ai += 1
+        next if ast.nil?
+
+        ast.blank_line_before =
+          if ast.leading_comments.any?
+            ast.leading_comments.first.blank_line_before
+          else
+            k.positive? && blank_line_between?(ts_kids[k - 1].end_point.row, c.start_point.row)
+          end
+      end
     end
 
     # --- Compound expressions ------------------------------------------------
