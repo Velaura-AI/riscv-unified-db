@@ -415,15 +415,15 @@ module Idl
           blank.call if e.blank_before
           e.leading.each_with_index do |c, i|
             blank.call if i.positive? && c.blank_line_before
-            out << "#{pad}#{c.to_idl.chomp}"
+            out << "#{pad}#{c.authored_text}"
           end
           text = child(e.stmt, indent, indent_spaces)
           inline, own = e.trailing.partition { |c| !c.own_line }
-          text += "  #{inline.map { |c| c.to_idl.chomp }.join('  ')}" unless inline.empty?
+          text += "  #{inline.map { |c| c.authored_text }.join('  ')}" unless inline.empty?
           out << text
           own.each do |c|
             blank.call if c.blank_line_before
-            out << "#{pad}#{c.to_idl.chomp}"
+            out << "#{pad}#{c.authored_text}"
           end
         end
         out

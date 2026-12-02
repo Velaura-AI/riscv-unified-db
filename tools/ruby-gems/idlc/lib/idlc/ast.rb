@@ -7196,6 +7196,10 @@ module Idl
     #    # This is a comment     #=> "This is a comment"
     def content = T.must(text_value[1..]).strip
 
+    # @return [String] The comment as written, `#` and every blank after it kept, trailing blanks
+    #   dropped. For gen_adoc(include_comments: true); to_idl keeps its one-space form.
+    def authored_text = T.must(text_value).rstrip
+
     sig { override.params(include_comments: T::Boolean).returns(String) }
     def to_idl(include_comments: false)
       _idl = "# #{content}\n"

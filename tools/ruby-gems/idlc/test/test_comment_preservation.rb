@@ -295,6 +295,11 @@ class TestCommentPreservation < Minitest::Test
                  out.gen_adoc(include_comments: true)
   end
 
+  def test_gen_adoc_keeps_authored_spacing_after_hash
+    out = pruned("#   indented text\n#no space\nx = 1;  #  eol  \n")
+    assert_equal "Bits<32> x;\nBits<32> y;\n#   indented text\n#no space\nx = 1;  #  eol", out.gen_adoc(include_comments: true)
+  end
+
   def test_gen_adoc_spliced_branch_layout
     src = "\n# rv64 only\nif (XLEN == 64) {\n  # inner\n  x = 1;\n} else {\n  # dead\n  x = 2;\n}\ny = 3;\n"
     assert_equal "Bits<32> x;\nBits<32> y;\n\n# rv64 only\n# inner\nx = 1;\ny = 3;",
