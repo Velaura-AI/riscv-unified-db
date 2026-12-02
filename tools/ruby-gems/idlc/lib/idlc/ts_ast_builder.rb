@@ -53,6 +53,10 @@ module Idl
         header = (0...content_idx).map { |k| comment_ast(ts_kids, k) }
         first_stmt.leading_comments.unshift(*header)
         first_stmt.blank_line_before = false
+        # Comments after the statement list are root-level extras: trailing of the last statement.
+        ((content_idx + 1)...ts_kids.length).each do |k|
+          result.stmts.last.attach_trailing_comment(comment_ast(ts_kids, k)) if ts_kids[k].type == :comment
+        end
       end
 
       result

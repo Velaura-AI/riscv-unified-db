@@ -8,6 +8,7 @@ require "tree_sitter"
 require_relative "../lib/idlc/ts_parser"
 require_relative "../lib/idlc/ts_ast_builder"
 require_relative "../lib/idlc/passes/prune"
+require_relative "../lib/idlc/passes/gen_adoc"
 
 class TestCommentPreservation < Minitest::Test
   LABEL = "[TEST]"
@@ -277,5 +278,54 @@ class TestCommentPreservation < Minitest::Test
     body = twice.stmts.find { |s| s.is_a?(Idl::IfBodyAst) }
     refute_nil body
     assert_equal ["# rv64 only"], texts(body.leading_comments)
+  end
+
+  # ---------------------------------------------------------------------------
+  # gen_adoc(include_comments: true)
+  # ---------------------------------------------------------------------------
+
+  def test_gen_adoc_without_keyword_prints_no_comments
+    out = pruned("# c\nx = 1;  # eol\n")
+    refute_includes out.gen_adoc, "#"
+  end
+
+  def test_gen_adoc_prints_leading_and_eol_comments
+    out = pruned("\n# set x\nx = 1;  # eol\ny = 2;\n")
+    assert_equal "Bits<32> x;\nBits<32> y;\n\n# set x\nx = 1;  # eol\ny = 2;",
+                 out.gen_adoc(include_comments: true)
+  end
+
+  def test_gen_adoc_spliced_branch_layout
+    src = "\n# rv64 only\nif (XLEN == 64) {\n  # inner\n  x = 1;\n} else {\n  # dead\n  x = 2;\n}\ny = 3;\n"
+    assert_equal "Bits<32> x;\nBits<32> y;\n\n# rv64 only\n# inner\nx = 1;\ny = 3;",
+                 pruned(src).gen_adoc(include_comments: true)
+  end
+
+  def test_gen_adoc_empty_splice_prints_no_comment
+    src = "# nothing left\nif (XLEN == 64) {\n  if (XLEN == 32) {\n    x = 1;\n  }\n}\ny = 3;\n"
+    out = pruned(src).gen_adoc(include_comments: true)
+    refute_includes out, "nothing left"
+    assert_equal "Bits<32> x;\nBits<32> y;\ny = 3;", out
+  end
+
+  def test_gen_adoc_removed_if_keeps_paragraph_break
+    src = "x = 1;\n\n# rv32 only\nif (XLEN == 32) {\n  x = 2;\n}\ny = 2;\n"
+    assert_equal "Bits<32> x;\nBits<32> y;\nx = 1;\n\ny = 2;", pruned(src).gen_adoc(include_comments: true)
+  end
+
+  def test_gen_adoc_kept_if_comments_and_nested_indent
+    src = "# pick\nif ($pc == 1) {\n  # one\n  x = 1;\n\n  x = 2;\n} else {\n  x = 3;\n}\n"
+    assert_equal "Bits<32> x;\nBits<32> y;\n# pick\nif pass:[(]$pc == 1) {\n  # one\n  x = 1;\n\n  x = 2;\n} else {\n  x = 3;\n}",
+                 pruned(src).gen_adoc(include_comments: true)
+  end
+
+  def test_gen_adoc_no_blank_line_opens_a_block
+    src = "if ($pc == 1) {\n\n  x = 1;\n}\n"
+    refute_includes pruned(src).gen_adoc(include_comments: true), "{\n\n"
+  end
+
+  def test_own_line_trailing_comment_prints_below
+    src = "x = 1;\n\n# closing note\n"
+    assert_equal "Bits<32> x;\nBits<32> y;\nx = 1;\n\n# closing note", pruned(src).gen_adoc(include_comments: true)
   end
 end
