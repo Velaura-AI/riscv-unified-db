@@ -113,8 +113,12 @@ module Idl
 
     def with_comments(str)
       leading  = @leading_comments.map(&:to_idl).join
-      trailing = @trailing_comments.empty? ? "" : "  #{@trailing_comments.map { |c| c.to_idl.chomp }.join("  ")}"
-      "#{leading}#{str}#{trailing}"
+      inline, own = @trailing_comments.partition { |c| !c.own_line }
+      trailing = inline.empty? ? "" : "  #{inline.map { |c| c.to_idl.chomp }.join("  ")}"
+      # an own-line trailing comment keeps its own line; joining it onto the statement's would
+      # reparse as a single comment
+      below = own.map { |c| "\n#{c.to_idl.chomp}" }.join
+      "#{leading}#{str}#{trailing}#{below}"
     end
 
     # Like to_idl but always includes attached leading/trailing comments.

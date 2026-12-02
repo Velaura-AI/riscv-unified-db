@@ -328,4 +328,10 @@ class TestCommentPreservation < Minitest::Test
     src = "x = 1;\n\n# closing note\n"
     assert_equal "Bits<32> x;\nBits<32> y;\nx = 1;\n\n# closing note", pruned(src).gen_adoc(include_comments: true)
   end
+
+  def test_own_line_trailing_comment_stays_on_its_line
+    src = "x = 1;  # first\n         # second\ny = 2;"
+    out = ts_ast(src).to_idl(include_comments: true)
+    assert_includes out, "x = 1;  # first\n# second"
+  end
 end
