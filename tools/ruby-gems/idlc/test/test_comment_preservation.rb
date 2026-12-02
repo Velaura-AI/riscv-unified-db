@@ -202,4 +202,80 @@ class TestCommentPreservation < Minitest::Test
     assert copy.blank_line_before
     assert_equal ["# c"], copy.leading_comments.map { |c| c.to_idl.chomp }
   end
+
+  # ---------------------------------------------------------------------------
+  # Prune carries trivia (spec rules 1-3)
+  # ---------------------------------------------------------------------------
+
+  DECLS = "Bits<32> x;\nBits<32> y;\n"
+
+  def pruned(src, xlen: 64)
+    body = ts_ast(DECLS + src)
+    symtab = Idl::SymbolTable.new
+    symtab.add("XLEN", Idl::Var.new("XLEN", Idl::AstNode::Bits64Type, xlen))
+    body.prune(symtab)
+  end
+
+  def texts(comments) = comments.map { |c| c.to_idl.chomp }
+
+  def test_kept_if_keeps_its_comments
+    out = pruned("# pick\nif ($pc == 1) {\n  x = 1;\n}\n")
+    if_ast = out.stmts.find { |s| s.is_a?(Idl::IfAst) }
+    refute_nil if_ast
+    assert_equal ["# pick"], texts(if_ast.leading_comments)
+  end
+
+  def test_kept_if_with_promoted_elsif_keeps_its_comments
+    out = pruned("# chain\nif ($pc == 1) {\n  x = 1;\n} else if (XLEN == 64) {\n  x = 2;\n} else {\n  x = 3;\n}\n")
+    if_ast = out.stmts.find { |s| s.is_a?(Idl::IfAst) }
+    refute_nil if_ast
+    assert_equal ["# chain"], texts(if_ast.leading_comments)
+  end
+
+  def test_spliced_true_branch_takes_the_if_comments
+    out = pruned("\n# rv64 only\nif (XLEN == 64) {\n  # inner\n  x = 1;\n}\n")
+    body = out.stmts.find { |s| s.is_a?(Idl::IfBodyAst) }
+    refute_nil body, "the taken branch should be spliced as an IfBodyAst"
+    assert_equal ["# rv64 only"], texts(body.leading_comments)
+    assert body.blank_line_before
+    assert_equal ["# inner"], texts(body.stmts[0].leading_comments)
+  end
+
+  def test_spliced_else_branch_takes_the_if_comments
+    out = pruned("# width\nif (XLEN == 32) {\n  x = 1;\n} else {\n  x = 2;\n}\n")
+    body = out.stmts.find { |s| s.is_a?(Idl::IfBodyAst) }
+    refute_nil body
+    assert_equal ["# width"], texts(body.leading_comments)
+  end
+
+  def test_nested_splices_keep_outer_then_inner
+    out = pruned("# outer\nif (XLEN == 64) {\n  # inner if\n  if (XLEN > 32) {\n    x = 1;\n  }\n}\n")
+    outer = out.stmts.find { |s| s.is_a?(Idl::IfBodyAst) }
+    inner = outer.stmts.find { |s| s.is_a?(Idl::IfBodyAst) }
+    assert_equal ["# outer"], texts(outer.leading_comments)
+    assert_equal ["# inner if"], texts(inner.leading_comments)
+  end
+
+  def test_removed_if_drops_comments_keeps_blank_line
+    out = pruned("x = 1;\n\n# rv32 only\nif (XLEN == 32) {\n  x = 2;\n}\ny = 2;\n")
+    noop = out.stmts.find { |s| s.is_a?(Idl::NoopAst) }
+    refute_nil noop, "the dead if should prune to a NoopAst"
+    assert_empty noop.leading_comments
+    assert noop.blank_line_before
+  end
+
+  def test_statement_rebuild_keeps_blank_line
+    out = pruned("x = 1;\n\ny = 2;\n")
+    assert out.stmts.last.blank_line_before
+  end
+
+  def test_reprune_keeps_spliced_comments
+    once = pruned("# rv64 only\nif (XLEN == 64) {\n  x = 1;\n}\n")
+    symtab = Idl::SymbolTable.new
+    symtab.add("XLEN", Idl::Var.new("XLEN", Idl::AstNode::Bits64Type, 64))
+    twice = once.prune(symtab)
+    body = twice.stmts.find { |s| s.is_a?(Idl::IfBodyAst) }
+    refute_nil body
+    assert_equal ["# rv64 only"], texts(body.leading_comments)
+  end
 end
