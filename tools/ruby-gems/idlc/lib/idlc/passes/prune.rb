@@ -655,7 +655,8 @@ module Idl
     def prune(symtab, forced_type: nil)
       value_result = value_try do
         if condition.value(symtab)
-          return return_expression.prune(symtab)
+          # the statement survives as its return, so its comments and blank line go with it (rule 2)
+          return return_expression.prune(symtab).copy_trivia_from(self)
         else
           return NoopAst.new
         end

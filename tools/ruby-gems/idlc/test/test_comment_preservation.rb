@@ -265,6 +265,14 @@ class TestCommentPreservation < Minitest::Test
     assert noop.blank_line_before
   end
 
+  def test_conditional_return_with_true_condition_keeps_trivia
+    out = pruned("x = 1;\n\n# rv64 returns early\nreturn 0 if (XLEN == 64);\n")
+    ret = out.stmts.last
+    refute_kind_of Idl::ConditionalReturnStatementAst, ret, "a decided condition should prune to its return"
+    assert_equal ["# rv64 returns early"], texts(ret.leading_comments)
+    assert ret.blank_line_before
+  end
+
   def test_statement_rebuild_keeps_blank_line
     out = pruned("x = 1;\n\ny = 2;\n")
     assert out.stmts.last.blank_line_before
