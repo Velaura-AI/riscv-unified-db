@@ -136,7 +136,11 @@ module Idl
       result = +""
       parts.each_with_index do |part, i|
         if i > 0
-          sep = (include_comments && stmts[i].leading_comments.any?) ? "\n\n" : "\n"
+          # a blank line also follows a statement with an own-line trailing comment, or the
+          # comment run would reparse as the next statement's leading block
+          blank = include_comments &&
+                  (stmts[i].leading_comments.any? || stmts[i - 1].trailing_comments.any?(&:own_line))
+          sep = blank ? "\n\n" : "\n"
           result << sep
         end
         result << part

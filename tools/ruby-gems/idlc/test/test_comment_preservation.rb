@@ -334,4 +334,11 @@ class TestCommentPreservation < Minitest::Test
     out = ts_ast(src).to_idl(include_comments: true)
     assert_includes out, "x = 1;  # first\n# second"
   end
+
+  def test_blank_separated_own_line_trailing_comment_keeps_owner
+    out = ts_ast("x = 1;\n# trails x\n\ny = 2;").to_idl(include_comments: true)
+    stmts = ts_ast(out).stmts
+    assert_equal ["# trails x"], stmts[0].trailing_comments.map { |c| c.to_idl.strip }
+    assert_empty stmts[1].leading_comments
+  end
 end
