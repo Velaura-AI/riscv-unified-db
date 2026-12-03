@@ -104,13 +104,21 @@ module Idl
     # @return [Array<CommentAst>] Comments that trail this node on the same line
     attr_reader :trailing_comments
 
+    # @return [Boolean] true when the source has an empty line before this node's first printed
+    #   line (its first leading comment, if it has any). Set by TsAstBuilder, carried by prune.
+    attr_accessor :blank_line_before
+
     def attach_leading_comment(c)  = @leading_comments  << c
     def attach_trailing_comment(c) = @trailing_comments << c
 
     def with_comments(str)
       leading  = @leading_comments.map(&:to_idl).join
-      trailing = @trailing_comments.empty? ? "" : "  #{@trailing_comments.map { |c| c.to_idl.chomp }.join("  ")}"
-      "#{leading}#{str}#{trailing}"
+      inline, own = @trailing_comments.partition { |c| !c.own_line }
+      trailing = inline.empty? ? "" : "  #{inline.map { |c| c.to_idl.chomp }.join("  ")}"
+      # an own-line trailing comment keeps its own line; joining it onto the statement's would
+      # reparse as a single comment
+      below = own.map { |c| "\n#{c.to_idl.chomp}" }.join
+      "#{leading}#{str}#{trailing}#{below}"
     end
 
     # Like to_idl but always includes attached leading/trailing comments.
@@ -128,7 +136,11 @@ module Idl
       result = +""
       parts.each_with_index do |part, i|
         if i > 0
-          sep = (include_comments && stmts[i].leading_comments.any?) ? "\n\n" : "\n"
+          # a blank line also follows a statement with an own-line trailing comment, or the
+          # comment run would reparse as the next statement's leading block
+          blank = include_comments &&
+                  (stmts[i].leading_comments.any? || stmts[i - 1].trailing_comments.any?(&:own_line))
+          sep = blank ? "\n\n" : "\n"
           result << sep
         end
         result << part
@@ -282,6 +294,7 @@ module Idl
       @children.each { |child| child.instance_variable_set(:@parent, self) }
       @leading_comments  = []
       @trailing_comments = []
+      @blank_line_before = false
     end
 
     def initialize_copy(orig)
@@ -290,9 +303,12 @@ module Idl
       @trailing_comments = orig.trailing_comments.dup
     end
 
-    def copy_comments_from(other)
+    # Copies +other+'s comments and blank line onto this node (prune's rebuilt nodes, and the
+    # taken body that replaces an `if`). Returns self.
+    def copy_trivia_from(other)
       other.leading_comments.each  { |c| attach_leading_comment(c) }
       other.trailing_comments.each { |c| attach_trailing_comment(c) }
+      @blank_line_before = other.blank_line_before
       self
     end
 
@@ -7163,9 +7179,14 @@ module Idl
     def initialize(input, interval, text)
       super(input, interval, EMPTY_ARRAY)
       @text = text
+      @own_line = true
     end
 
     def text_value = @text
+
+    # @return [Boolean] false when the comment shares a line with the code before it (an
+    #   end-of-line comment); set by TsAstBuilder.
+    attr_accessor :own_line
 
     # @!macro type_check
     def type_check(symtab, strict:); end
@@ -7174,6 +7195,10 @@ module Idl
     # @example
     #    # This is a comment     #=> "This is a comment"
     def content = T.must(text_value[1..]).strip
+
+    # @return [String] The comment as written, `#` and every blank after it kept, trailing blanks
+    #   dropped. For gen_adoc(include_comments: true); to_idl keeps its one-space form.
+    def authored_text = T.must(text_value).rstrip
 
     sig { override.params(include_comments: T::Boolean).returns(String) }
     def to_idl(include_comments: false)

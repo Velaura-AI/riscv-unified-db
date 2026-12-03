@@ -268,7 +268,7 @@ module Idl
             condition.prune(symtab),
             update.prune(symtab),
             stmts.map { |s| s.prune(symtab) }
-          )
+          ).copy_trivia_from(self)
       ensure
         symtab.restore_values(snapshot)
         symtab.pop
@@ -344,7 +344,7 @@ module Idl
           statements.each_with_index do |s, idx|
             if s.is_a?(ReturnStatementAst)
               pruned_body = FunctionBodyAst.new(input, interval, statements[0..idx].map { |s| s.prune(symtab) })
-              return pruned_body
+              return pruned_body.copy_trivia_from(self)
             elsif s.is_a?(ConditionalReturnStatementAst)
               value_try do
                 v = s.return_value(symtab)
@@ -352,13 +352,13 @@ module Idl
                 # conditional return, condition not taken if v.nil?
                 unless v.nil?
                   pruned_body = FunctionBodyAst.new(input, interval, statements[0..idx].map { |s| s.prune(symtab) })
-                  return pruned_body
+                  return pruned_body.copy_trivia_from(self)
                 end
               end
               # || conditional return, condition not known; keep going
             elsif s.is_a?(StatementAst) && s.action.is_a?(FunctionCallExpressionAst) && s.action.name == "raise"
               pruned_body = FunctionBodyAst.new(input, interval, statements[0..idx].map { |s| s.prune(symtab) })
-              return pruned_body
+              return pruned_body.copy_trivia_from(self)
             else
               s.execute(symtab)
             end
@@ -373,7 +373,7 @@ module Idl
         symtab.pop
       end
 
-      pruned_body
+      pruned_body.copy_trivia_from(self)
     end
   end
   class StatementAst < AstNode
@@ -384,7 +384,7 @@ module Idl
     def prune(symtab, forced_type: nil)
       pruned_action = action.prune(symtab)
 
-      new_stmt = StatementAst.new(input, interval, pruned_action).copy_comments_from(self)
+      new_stmt = StatementAst.new(input, interval, pruned_action).copy_trivia_from(self)
       # pruned_action.freeze_tree(symtab) unless pruned_action.frozen?
 
       pruned_action.add_symbol(symtab) if pruned_action.declaration?
@@ -536,7 +536,7 @@ module Idl
         symtab.restore_values(snapshot)
       end
       symtab.pop
-      IfBodyAst.new(input, interval, pruned_stmts)
+      IfBodyAst.new(input, interval, pruned_stmts).copy_trivia_from(self)
     end
   end
 
@@ -547,7 +547,7 @@ module Idl
         body.interval,
         cond.prune(symtab),
         body.prune(symtab, restore: true).stmts
-      )
+      ).copy_trivia_from(self)
     end
   end
 
@@ -555,9 +555,9 @@ module Idl
     # @!macro prune
     def prune(symtab, forced_type: nil)
       value_result = value_try do
-        return if_body.prune(symtab, restore: false) if if_cond.value(symtab)
+        return carry_trivia(if_body.prune(symtab, restore: false)) if if_cond.value(symtab)
 
-        return prune_if_false(symtab)
+        return carry_trivia(prune_if_false(symtab))
       end
       value_else(value_result) do
         # The condition has no value, but its pruned form can still be `false` when the side that
@@ -565,7 +565,7 @@ module Idl
         # the left operand). Decide that with folding on, as the elsif filter below does, so
         # documentation mode drops the same dead arm.
         if symtab.with_fold_values(true) { if_cond.prune(symtab) }.is_a?(FalseExpressionAst)
-          return prune_if_false(symtab)
+          return carry_trivia(prune_if_false(symtab))
         end
 
         # we don't know the value of the if condition
@@ -575,13 +575,13 @@ module Idl
           value_result = value_try do
             if eif.cond.value(symtab)
               # this elseif is true, so turn it into an else and then we are done
-              return IfAst.new(
+              return carry_trivia(IfAst.new(
                 input, interval,
                 if_cond.dup,
                 if_body.dup,
                 unknown_elsifs.map(&:dup),
                 eif.body.dup
-              ).prune(symtab)
+              ).prune(symtab))
             else
               # this elseif is false, so we can remove it
               next :ok
@@ -606,13 +606,13 @@ module Idl
           next nil if pruned.cond.is_a?(FalseExpressionAst)
           pruned
         end
-        result = IfAst.new(
+        result = carry_trivia(IfAst.new(
           input, interval,
           if_cond.prune(symtab),
           if_body.prune(symtab, restore: true),
           pruned_elsifs,
           final_else_body.prune(symtab, restore: true)
-        )
+        ))
         # Nullify any variable assigned in any branch, since we don't know which ran
         if_body.nullify_assignments(symtab)
         pruned_elsifs.each { |eif| eif.body.nullify_assignments(symtab) }
@@ -620,6 +620,18 @@ module Idl
         result
       end
     end
+
+    # Spec rules 1-3: a kept or spliced result takes this if's comments and blank line; a removed
+    # one (NoopAst) keeps only the blank line, so the paragraph break survives the comments.
+    def carry_trivia(result)
+      if result.is_a?(NoopAst)
+        result.blank_line_before = blank_line_before
+        result
+      else
+        result.copy_trivia_from(self)
+      end
+    end
+    private :carry_trivia
 
     # The if condition is false: continue from the first else if, else take the else body.
     def prune_if_false(symtab)
@@ -643,13 +655,14 @@ module Idl
     def prune(symtab, forced_type: nil)
       value_result = value_try do
         if condition.value(symtab)
-          return return_expression.prune(symtab)
+          # the statement survives as its return, so its comments and blank line go with it (rule 2)
+          return return_expression.prune(symtab).copy_trivia_from(self)
         else
           return NoopAst.new
         end
       end
       value_else(value_result) do
-        ConditionalReturnStatementAst.new(input, interval, return_expression.prune(symtab), condition.prune(symtab)).copy_comments_from(self)
+        ConditionalReturnStatementAst.new(input, interval, return_expression.prune(symtab), condition.prune(symtab)).copy_trivia_from(self)
       end
     end
   end
@@ -664,7 +677,7 @@ module Idl
             pruned_action.execute(symtab) if pruned_action.executable?
           end
 
-          return StatementAst.new(input, interval, pruned_action).copy_comments_from(self)
+          return StatementAst.new(input, interval, pruned_action).copy_trivia_from(self)
         else
           return NoopAst.new
         end
@@ -678,7 +691,7 @@ module Idl
         end
         # Condition is unknown, so the assignment may not have run; nullify to prevent leakage
         pruned_action.nullify_assignments(symtab)
-        ConditionalStatementAst.new(input, interval, pruned_action, condition.prune(symtab)).copy_comments_from(self)
+        ConditionalStatementAst.new(input, interval, pruned_action, condition.prune(symtab)).copy_trivia_from(self)
       end
     end
   end
@@ -926,7 +939,7 @@ module Idl
     def always_terminates? = true
 
     def prune(symtab, forced_type: nil)
-      ReturnStatementAst.new(input, interval, return_expression.prune(symtab)).copy_comments_from(self)
+      ReturnStatementAst.new(input, interval, return_expression.prune(symtab)).copy_trivia_from(self)
     end
   end
 

@@ -37,7 +37,9 @@ module Idl
     end
   end
   class IfBodyAst < AstNode
-    def gen_adoc(indent = 0, indent_spaces: 2)
+    def gen_adoc(indent = 0, indent_spaces: 2, include_comments: false)
+      return DocLayout.lines([self], indent, indent_spaces).join("\n") if include_comments
+
       adoc = []
       children.each do |e|
         adoc << e.gen_adoc(indent, indent_spaces:)
@@ -199,10 +201,14 @@ module Idl
   end
 
   class ForLoopAst < AstNode
-    def gen_adoc(indent = 0, indent_spaces: 2)
+    def gen_adoc(indent = 0, indent_spaces: 2, include_comments: false)
       lines = ["#{' ' * indent}for pass:[(]#{init.gen_adoc(0, indent_spaces:)}; #{condition.gen_adoc(0, indent_spaces:)}; #{update.gen_adoc(0, indent_spaces:)}) {"]
-      stmts.each do |s|
-        lines << s.gen_adoc(indent + indent_spaces, indent_spaces:)
+      if include_comments
+        lines.concat(DocLayout.lines(stmts, indent + indent_spaces, indent_spaces))
+      else
+        stmts.each do |s|
+          lines << s.gen_adoc(indent + indent_spaces, indent_spaces:)
+        end
       end
       lines << "#{' ' * indent}}"
       lines.join("\n")
@@ -305,7 +311,9 @@ module Idl
   end
 
   class FunctionBodyAst < AstNode
-    def gen_adoc(indent = 0, indent_spaces: 2)
+    def gen_adoc(indent = 0, indent_spaces: 2, include_comments: false)
+      return DocLayout.lines(statements, indent, indent_spaces).join("\n") if include_comments
+
       statements.map { |s| "#{' ' * indent}#{s.gen_adoc(0, indent_spaces:)}" }.join("\n")
     end
   end
@@ -325,26 +333,109 @@ module Idl
   end
 
   class IfAst < AstNode
-    def gen_adoc(indent = 0, indent_spaces: 2)
-      lines = ["#{' ' * indent}if pass:[(]#{if_cond.gen_adoc(0, indent_spaces:)}) {"]
-      if_body.stmts.each do |s|
-        lines << s.gen_adoc(indent + indent_spaces, indent_spaces:)
+    def gen_adoc(indent = 0, indent_spaces: 2, include_comments: false)
+      arm = lambda do |stmts|
+        if include_comments
+          DocLayout.lines(stmts, indent + indent_spaces, indent_spaces)
+        else
+          stmts.map { |s| s.gen_adoc(indent + indent_spaces, indent_spaces:) }
+        end
       end
+      lines = ["#{' ' * indent}if pass:[(]#{if_cond.gen_adoc(0, indent_spaces:)}) {"]
+      lines.concat(arm.call(if_body.stmts))
       elseifs.each do |eif|
         lines << "#{' ' * indent}} else if pass:[(]#{eif.cond.gen_adoc(0, indent_spaces:)}) {"
-        eif.body.stmts.each do |s|
-          lines << s.gen_adoc(indent + indent_spaces, indent_spaces:)
-        end
+        lines.concat(arm.call(eif.body.stmts))
       end
       unless final_else_body.stmts.empty?
         lines << "#{' ' * indent}} else {"
-        final_else_body.stmts.each do |s|
-          lines << s.gen_adoc(indent + indent_spaces, indent_spaces:)
-        end
+        lines.concat(arm.call(final_else_body.stmts))
       end
       lines << "#{' ' * indent}}"
 
       lines.join("\n")
+    end
+  end
+
+  class AstNode
+    # Statement-list layout for gen_adoc(include_comments: true)
+    # (docs/internal/specs/2026-12-01-idl-doc-comments-design.md in smorg, "Design: fork").
+    module DocLayout
+      Entry = Struct.new(:stmt, :leading, :trailing, :blank_before)
+
+      # Statement nodes whose gen_adoc takes include_comments:.
+      def self.container?(node)
+        node.is_a?(FunctionBodyAst) || node.is_a?(IfBodyAst) || node.is_a?(IfAst) || node.is_a?(ForLoopAst)
+      end
+
+      def self.printable?(node)
+        case node
+        when NoopAst then false
+        when IfBodyAst then node.stmts.any? { |s| printable?(s) }
+        else true
+        end
+      end
+
+      # Flattens +stmts+ into printable entries. A NoopAst (or an IfBodyAst with nothing printable)
+      # prints nothing but passes its blank line to the next entry. A spliced IfBodyAst's children
+      # are inlined, the body's own comments above the first and its blank line before it (rule 3).
+      def self.entries(stmts)
+        out = []
+        carry_blank = false
+        stmts.each do |s|
+          unless printable?(s)
+            carry_blank ||= s.blank_line_before
+            next
+          end
+          group =
+            if s.is_a?(IfBodyAst)
+              entries(s.stmts).tap do |inner|
+                inner.first.leading = s.leading_comments + inner.first.leading
+                inner.first.blank_before = s.blank_line_before
+                inner.last.trailing += s.trailing_comments
+              end
+            else
+              [Entry.new(s, s.leading_comments.dup, s.trailing_comments.dup, s.blank_line_before)]
+            end
+          group.first.blank_before ||= carry_blank
+          carry_blank = false
+          out.concat(group)
+        end
+        out
+      end
+
+      # Lines for +stmts+ at +indent+: a blank line where the source had one, never as the
+      # block's first line and never two in a row; leading comments above their statement; an
+      # end-of-line comment after it; an own-line trailing comment below it.
+      def self.lines(stmts, indent, indent_spaces)
+        pad = " " * indent
+        out = []
+        blank = -> { out << "" unless out.empty? || out.last == "" }
+        entries(stmts).each do |e|
+          blank.call if e.blank_before
+          e.leading.each_with_index do |c, i|
+            blank.call if i.positive? && c.blank_line_before
+            out << "#{pad}#{c.authored_text}"
+          end
+          text = child(e.stmt, indent, indent_spaces)
+          inline, own = e.trailing.partition { |c| !c.own_line }
+          text += "  #{inline.map { |c| c.authored_text }.join('  ')}" unless inline.empty?
+          out << text
+          own.each do |c|
+            blank.call if c.blank_line_before
+            out << "#{pad}#{c.authored_text}"
+          end
+        end
+        out
+      end
+
+      def self.child(stmt, indent, indent_spaces)
+        if container?(stmt)
+          stmt.gen_adoc(indent, indent_spaces:, include_comments: true)
+        else
+          stmt.gen_adoc(indent, indent_spaces:)
+        end
+      end
     end
   end
 end
