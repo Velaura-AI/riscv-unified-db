@@ -57,6 +57,14 @@ fetch {
     take_interrupt();
   }
 
+  # A jump checks its own target (jump()), but a pc can also be set by something that is not an
+  # instruction, such as a platform releasing a hart from reset at a vector it chose. A pc that is
+  # not IALIGN-aligned cannot be fetched: raise instruction-address-misaligned with the pc as
+  # tval, rather than fetching a word that straddles two instructions.
+  if (((ialign() == 16) && (($pc & 0x1) != 0)) || ((ialign() == 32) && (($pc & 0x3) != 0))) {
+    raise(ExceptionCode::InstructionAddressMisaligned, mode(), $pc);
+  }
+
   if (ialign() == 16) {
     # must fetch 16 bits at a time
     enc = fetch_memory_aligned_16($pc);
