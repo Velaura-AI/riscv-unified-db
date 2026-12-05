@@ -61,6 +61,7 @@ fetch {
   # instruction, such as a platform releasing a hart from reset at a vector it chose. A pc that is
   # not IALIGN-aligned cannot be fetched: raise instruction-address-misaligned with the pc as
   # tval, rather than fetching a word that straddles two instructions.
+  # Raised ahead of an access fault on this fetch by choice: the order is implementation-defined.
   if (((ialign() == 16) && (($pc & 0x1) != 0)) || ((ialign() == 32) && (($pc & 0x3) != 0))) {
     raise(ExceptionCode::InstructionAddressMisaligned, mode(), $pc);
   }
