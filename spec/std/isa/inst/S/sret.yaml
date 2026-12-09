@@ -135,7 +135,7 @@ operation(): |
     # SIE was just restored from SPIE, which can change what is pending and enabled; set_mode above
     # refreshes only when the privilege mode actually changed
     refresh_pending_interrupts();
-    $pc = $bits(CSR[sepc]);
+    $pc = CSR[sepc].sw_read();
   } else if (implemented?(ExtensionName::H)) {
     if (CSR[mstatus].TSR == 1'b1) {
       raise(ExceptionCode::IllegalInstruction, mode(), $encoding);

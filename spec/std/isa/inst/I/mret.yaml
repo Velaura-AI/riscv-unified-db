@@ -44,4 +44,4 @@ operation(): |
   # MIE was just restored from MPIE, which can change what is pending and enabled; set_mode above
   # refreshes only when the privilege mode actually changed
   refresh_pending_interrupts();
-  $pc = $bits(CSR[mepc]);
+  $pc = CSR[mepc].sw_read();
