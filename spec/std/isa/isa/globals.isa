@@ -1635,7 +1635,8 @@ function current_translation_mode {
         return SatpMode::Reserved;
       }
     } else {
-      return SatpMode::Reserved;
+      # No S-mode, so no satp: a U-mode address is not translated (M+U without S)
+      return SatpMode::Bare;
     }
   }
 }
