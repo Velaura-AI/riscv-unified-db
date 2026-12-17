@@ -19,6 +19,10 @@ access:
 encoding:
   match: "00110000001000000000000001110011"
 operation(): |
+  # access: u: never is metadata only, so check it here: an mret below M is illegal
+  if (mode() != PrivilegeMode::M) {
+    raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+  }
   if (CSR[mstatus].MPP != 2'b11) {
     if (implemented?(ExtensionName::U)) {
       CSR[mstatus].MPRV = 0;
