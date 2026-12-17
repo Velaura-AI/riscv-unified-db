@@ -345,6 +345,9 @@ function exception_handling_mode {
         # if an exception is not delegated to HS-mode, it can't be delegated to VS-mode
         return PrivilegeMode::M;
       }
+    } else if (!implemented?(ExtensionName::S) && (mode() == PrivilegeMode::U)) {
+      # M+U only (no S-mode): medeleg is read-only zero, so every exception goes to M-mode
+      return PrivilegeMode::M;
     } else {
       unreachable();
     }
