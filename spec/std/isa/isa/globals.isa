@@ -2538,7 +2538,10 @@ function translate {
       return result;
     }
 
-    SatpMode translation_mode = current_translation_mode(effective_mode);
+    # Without S-mode there is no satp, so no mode translates (M+U without S)
+    SatpMode translation_mode = implemented?(ExtensionName::S)
+      ? current_translation_mode(effective_mode)
+      : SatpMode::Bare;
 
     if (translation_mode == SatpMode::Reserved) {
       if (op == MemoryOperation::Read) {
