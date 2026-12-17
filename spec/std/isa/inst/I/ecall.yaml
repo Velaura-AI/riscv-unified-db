@@ -59,4 +59,6 @@ operation(): |
     } else {
       eei_ecall_from_vs();
     }
+  } else {
+    unreachable();
   }

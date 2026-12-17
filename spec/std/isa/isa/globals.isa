@@ -1290,13 +1290,15 @@ function pmp_check {
     Given a physical address and operation type, return whether or not the access is allowed by PMP.
   }
   body {
-    PrivilegeMode mode = effective_ldst_mode();
+    # MPRV changes the privilege of explicit loads and stores only: an instruction fetch is
+    # checked at the hart's own mode (privileged spec, "Memory Privilege in mstatus Register")
+    PrivilegeMode check_mode = (type == MemoryOperation::Fetch) ? mode() : effective_ldst_mode();
     PmpMatch pmp_result = pmp_match(paddr, access_size);
     PmpMatchResult match_result = pmp_result.match_result;
     PmpCfg cfg = pmp_result.cfg;
 
     if (match_result == PmpMatchResult::FullMatch) {
-      if (mode == PrivilegeMode::M && (cfg.L == 0)) {
+      if (check_mode == PrivilegeMode::M && (cfg.L == 0)) {
         # when the region is not locked, all M-mode access pass
         return true;
       }
@@ -1312,7 +1314,7 @@ function pmp_check {
       }
     } else if (match_result == PmpMatchResult::NoMatch) {
       # with no matched, M-mode passes and everything else fails
-      if (mode == PrivilegeMode::M) {
+      if (check_mode == PrivilegeMode::M) {
         return true;
       } else {
         return false;
