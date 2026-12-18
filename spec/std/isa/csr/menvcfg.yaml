@@ -36,7 +36,7 @@ description: |
   .Modified interpretation of FENCE predecessor and successor sets for modes less privileged than M when FIOM=1.
   [separator="!",%autowidth,float="center",align="center",cols="^,<",options="header"]
   !===
-  !Instruction bit |Meaning when set
+  !Instruction bit !Meaning when set
   !PI +
   PO
   !Predecessor device input and memory reads (PR implied) +
@@ -66,7 +66,8 @@ description: |
   After changing `menvcfg`.PBMTE, executing an SFENCE.VMA instruction with
   _rs1_=`x0` and _rs2_=`x0` suffices to synchronize address-translation caches
   with respect to the altered interpretation of page-table entries' PBMT fields.
-  See <<hyp-mm-fences>> for additional synchronization requirements when the
+  See the hypervisor extension's memory-management fence requirements in the
+  privileged specification for additional synchronization requirements when the
   hypervisor extension is implemented.
 
   If the Svadu extension is implemented, the ADUE bit controls whether hardware
@@ -88,7 +89,7 @@ description: |
   NOTE: The Svade extension requires page-fault exceptions be raised when PTE
   A/D bits need be set, hence Svade is implemented when ADUE=0.
 
-  If the Smcdeleg extension is implemented, the CDE (Counter Delegation Enable) bit controls whether Zicntr and Zihpm counters can be delegated to S-mode. When CDE=1, the Smcdeleg extension is enabled, see <<smcdeleg>>. When CDE=0, the Smcdeleg and Ssccfg extensions appear to be not implemented. If Smcdeleg is not implemented, CDE is read-only zero.
+  If the Smcdeleg extension is implemented, the CDE (Counter Delegation Enable) bit controls whether Zicntr and Zihpm counters can be delegated to S-mode. When CDE=1, the Smcdeleg extension is enabled (see the Smcdeleg extension). When CDE=0, the Smcdeleg and Ssccfg extensions appear to be not implemented. If Smcdeleg is not implemented, CDE is read-only zero.
 
   The definition of the STCE field is furnished by the Sstc extension.
 

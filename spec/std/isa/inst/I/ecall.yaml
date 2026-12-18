@@ -41,7 +41,7 @@ operation(): |
     } else {
       eei_ecall_from_m();
     }
-  } else if (mode() == PrivilegeMode::S) {
+  } else if (implemented?(ExtensionName::S) && mode() == PrivilegeMode::S) {
     if (TRAP_ON_ECALL_FROM_S) {
       raise_precise(ExceptionCode::Scall, PrivilegeMode::S, 0);
     } else {
@@ -53,10 +53,12 @@ operation(): |
     } else {
       eei_ecall_from_u();
     }
-  } else if (mode() == PrivilegeMode::VS) {
+  } else if (implemented?(ExtensionName::H) && mode() == PrivilegeMode::VS) {
     if (TRAP_ON_ECALL_FROM_VS) {
       raise_precise(ExceptionCode::VScall, PrivilegeMode::VS, 0);
     } else {
       eei_ecall_from_vs();
     }
+  } else {
+    unreachable();
   }

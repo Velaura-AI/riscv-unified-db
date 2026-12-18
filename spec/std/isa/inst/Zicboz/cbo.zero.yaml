@@ -94,6 +94,9 @@ operation(): |
         }
       }
     }
+  } else if (mode() == PrivilegeMode::U && CSR[menvcfg].CBZE == 0) {
+    # M+U only (no S-mode): menvcfg.CBZE alone gates U-mode
+    raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
   }
 
   XReg mask = CACHE_BLOCK_SIZE - 1;

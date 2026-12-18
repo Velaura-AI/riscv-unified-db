@@ -378,7 +378,7 @@ fields:
     long_name: Modify PRiVilege
     description: |
       When 1, loads and stores behave as if the current virtualization mode:privilege level was
-      `mstatus.MPV`:`mstatus.MPP`.
+      ``mstatus.MPV``:``mstatus.MPP``.
 
       `mstatus.MPRV` is cleared on any exception return (`mret` or `sret` instruction, regardless of the trap handler privilege mode).
     definedBy:

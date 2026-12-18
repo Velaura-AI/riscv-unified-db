@@ -50,5 +50,5 @@ sw_read(): |
   if (implemented?(ExtensionName::C) && CSR[misa].C == 1'b1) {
     return CSR[mepc].PC & ~64'b1;
   } else {
-    return CSR[mepc].PC;
+    return CSR[mepc].PC & ~64'b11;
   }
