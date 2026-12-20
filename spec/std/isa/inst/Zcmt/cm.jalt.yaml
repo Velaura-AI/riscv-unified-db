@@ -30,7 +30,7 @@ operation(): |
   check_zcmt_enabled($encoding);
 
   if (CSR[jvt].MODE != 0) {
-    raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+    raise(ExceptionCode::IllegalInstruction, $encoding);
   }
 
   # Skip over _this_ 16-bit instruction

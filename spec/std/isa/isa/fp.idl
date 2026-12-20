@@ -123,11 +123,11 @@ function rm_to_mode {
       # FRM's values above RMM are reserved, and DYN (7) is not a mode FRM can hold either: an
       # instruction that rounds dynamically while FRM holds one of them is illegal
       if (CSR[fcsr].FRM > $bits(RoundingMode::RMM)) {
-        raise(ExceptionCode::IllegalInstruction, mode(), encoding);
+        raise(ExceptionCode::IllegalInstruction, encoding);
       }
       return $enum(RoundingMode, CSR[fcsr].FRM);
     } else {
-      raise(ExceptionCode::IllegalInstruction, mode(), encoding);
+      raise(ExceptionCode::IllegalInstruction, encoding);
     }
   }
 }
@@ -168,11 +168,11 @@ function check_f_ok {
   }
   body {
     if (MUTABLE_MISA_F && CSR[misa].F == 0) {
-      raise(ExceptionCode::IllegalInstruction, mode(), encoding);
+      raise(ExceptionCode::IllegalInstruction, encoding);
     }
 
     if (CSR[mstatus].FS == 0) {
-      raise(ExceptionCode::IllegalInstruction, mode(), encoding);
+      raise(ExceptionCode::IllegalInstruction, encoding);
     }
   }
 }

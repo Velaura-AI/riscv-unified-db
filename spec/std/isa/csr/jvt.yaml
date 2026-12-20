@@ -71,7 +71,7 @@ fields:
     reset_value: 0
     sw_write(csr_value): |
       if (JVT_READ_ONLY || (csr_value.MODE != 0)) {
-        raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+        raise(ExceptionCode::IllegalInstruction, $encoding);
       }
       return 0;
 sw_read(): |

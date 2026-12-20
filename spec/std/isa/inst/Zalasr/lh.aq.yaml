@@ -42,7 +42,7 @@ operation(): |
   XReg virtual_address = X[xs1];
 
   if (!is_naturally_aligned(16, virtual_address)) {
-    raise(ExceptionCode::LoadAddressMisaligned, mode(), virtual_address);
+    raise(ExceptionCode::LoadAddressMisaligned, virtual_address);
   }
 
   X[xd] = sext(read_memory_aligned(16, virtual_address, $encoding, 1'b1, 1'b0), 16);

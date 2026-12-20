@@ -51,7 +51,7 @@ access:
   vu: always
 operation(): |
   if (implemented?(ExtensionName::C) && (CSR[misa].C == 1'b0)) {
-    raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+    raise(ExceptionCode::IllegalInstruction, $encoding);
   }
 
   if (xlen() == 32) {
@@ -60,7 +60,7 @@ operation(): |
       X[creg2reg(xd)] = val[31 : 0];
       X[creg2reg(xd + 1)] = val[63 : 32];
     } else {
-      raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+      raise(ExceptionCode::IllegalInstruction, $encoding);
     }
   } else {
     XReg virtual_address = X[creg2reg(xs1)] + imm;

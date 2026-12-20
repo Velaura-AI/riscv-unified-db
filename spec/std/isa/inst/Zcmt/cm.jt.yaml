@@ -28,7 +28,7 @@ operation(): |
   check_zcmt_enabled($encoding);
 
   if (CSR[jvt].MODE != 0) {
-    raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+    raise(ExceptionCode::IllegalInstruction, $encoding);
   }
 
   XReg jump_table_base = {CSR[jvt].BASE, 6'b000000};

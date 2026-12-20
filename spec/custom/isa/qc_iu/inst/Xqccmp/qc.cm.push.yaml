@@ -38,7 +38,7 @@ access:
   vu: always
 operation(): |
   if (implemented?(ExtensionName::Xqccmp) && (CSR[misa].C == 1'b0)) {
-    raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+    raise(ExceptionCode::IllegalInstruction, $encoding);
   }
 
   XReg virtual_address_sp = get_and_validate_stack_pointer(X[2], $encoding);
