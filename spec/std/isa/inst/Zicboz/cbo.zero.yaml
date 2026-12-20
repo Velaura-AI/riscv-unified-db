@@ -72,31 +72,31 @@ operation(): |
     if (CSR[menvcfg].CBZE == 0) {
       # menvcfg.CBZE=0: all non-M modes trap
       if (mode() == PrivilegeMode::S || mode() == PrivilegeMode::U) {
-        raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+        raise(ExceptionCode::IllegalInstruction, $encoding);
       }
       if (CSR[misa].H == 1) {
         if (mode() == PrivilegeMode::VS || mode() == PrivilegeMode::VU) {
-          raise(ExceptionCode::VirtualInstruction, mode(), $encoding);
+          raise(ExceptionCode::VirtualInstruction, $encoding);
         }
       }
     } else {
       # menvcfg.CBZE=1: check lower-level envcfg bits
       if (mode() == PrivilegeMode::U && CSR[senvcfg].CBZE == 0) {
-        raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+        raise(ExceptionCode::IllegalInstruction, $encoding);
       }
       if (CSR[misa].H == 1) {
         if (CSR[henvcfg].CBZE == 0) {
           if (mode() == PrivilegeMode::VS || mode() == PrivilegeMode::VU) {
-            raise(ExceptionCode::VirtualInstruction, mode(), $encoding);
+            raise(ExceptionCode::VirtualInstruction, $encoding);
           }
         } else if (mode() == PrivilegeMode::VU && CSR[senvcfg].CBZE == 0) {
-          raise(ExceptionCode::VirtualInstruction, mode(), $encoding);
+          raise(ExceptionCode::VirtualInstruction, $encoding);
         }
       }
     }
   } else if (mode() == PrivilegeMode::U && CSR[menvcfg].CBZE == 0) {
     # M+U only (no S-mode): menvcfg.CBZE alone gates U-mode
-    raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+    raise(ExceptionCode::IllegalInstruction, $encoding);
   }
 
   XReg mask = CACHE_BLOCK_SIZE - 1;
@@ -104,6 +104,6 @@ operation(): |
 
   TranslationResult result;
   result = translate(cache_block_vaddr, MemoryOperation::Write, effective_ldst_mode(), $encoding);
-  access_check(result.paddr, CACHE_BLOCK_SIZE * 8, cache_block_vaddr, MemoryOperation::Write, ExceptionCode::StoreAmoAccessFault, effective_ldst_mode());
+  access_check(result.paddr, CACHE_BLOCK_SIZE * 8, cache_block_vaddr, MemoryOperation::Write, ExceptionCode::StoreAmoAccessFault);
 
   cache_block_zero(result.paddr);

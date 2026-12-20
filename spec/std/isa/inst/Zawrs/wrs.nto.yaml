@@ -59,7 +59,7 @@ operation(): |
   # When TW=1, any mode other than M traps with IllegalInstruction
   if ((CSR[misa].S == 1) && (CSR[mstatus].TW == 1'b1)) {
     if (mode() != PrivilegeMode::M) {
-      raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+      raise(ExceptionCode::IllegalInstruction, $encoding);
     }
   }
 
@@ -68,7 +68,7 @@ operation(): |
   if (CSR[misa].H == 1) {
     if ((CSR[mstatus].TW == 1'b0) && (CSR[hstatus].VTW == 1'b1)) {
       if ((mode() == PrivilegeMode::VS) || (mode() == PrivilegeMode::VU)) {
-        raise(ExceptionCode::VirtualInstruction, mode(), $encoding);
+        raise(ExceptionCode::VirtualInstruction, $encoding);
       }
     }
   }

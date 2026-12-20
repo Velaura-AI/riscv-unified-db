@@ -39,7 +39,7 @@ access:
   vu: always
 operation(): |
   if (implemented?(ExtensionName::M) && (CSR[misa].M == 1'b0)) {
-    raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+    raise(ExceptionCode::IllegalInstruction, $encoding);
   }
 
   Bits<32> src1 = X[xs1][31 : 0];

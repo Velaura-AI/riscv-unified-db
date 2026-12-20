@@ -21,7 +21,7 @@ encoding:
 operation(): |
   # access: u: never is metadata only, so check it here: an mret below M is illegal
   if (mode() != PrivilegeMode::M) {
-    raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+    raise(ExceptionCode::IllegalInstruction, $encoding);
   }
   if (CSR[mstatus].MPP != 2'b11) {
     if (implemented?(ExtensionName::U)) {

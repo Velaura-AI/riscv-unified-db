@@ -75,18 +75,17 @@ Returns `true` if the given 12-bit CSR address corresponds to an implemented CSR
 
 ## Raising Exceptions
 
-### `raise(exception_code, from_mode, tval)`
+### `raise(exception_code, tval)`
 
-Raises a synchronous exception. Terminates execution of the current instruction and transfers control to the exception handler.
+Raises a synchronous exception from the hart's current mode, which the trap records in `xPP`/`xPV` (an access made in `mstatus.MPRV`'s effective mode still traps from the hart's own). Terminates execution of the current instruction and transfers control to the exception handler.
 
 ```idl
-raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
-raise(ExceptionCode::LoadAddressMisaligned, mode(), virtual_address);
+raise(ExceptionCode::IllegalInstruction, $encoding);
+raise(ExceptionCode::LoadAddressMisaligned, virtual_address);
 ```
 
 **Arguments:**
 - `exception_code` — an `ExceptionCode` enum value identifying the exception
-- `from_mode` — the privilege mode from which the exception is raised; use `mode()` for the current mode
 - `tval` — the value to write into the `*tval` CSR (e.g., the faulting address or instruction encoding)
 
 **Exception codes** include (among others):

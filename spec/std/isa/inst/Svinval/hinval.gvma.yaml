@@ -33,15 +33,15 @@ operation(): |
   Bits<VMID_WIDTH> vmid = X[xs2][VMID_WIDTH - 1 : 0];
 
   if (mode() == PrivilegeMode::U) {
-    raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+    raise(ExceptionCode::IllegalInstruction, $encoding);
   }
 
   if (CSR[mstatus].TVM == 1 && mode() == PrivilegeMode::S) {
-    raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+    raise(ExceptionCode::IllegalInstruction, $encoding);
   }
 
   if ((mode() == PrivilegeMode::VS) || (mode() == PrivilegeMode::VU)) {
-    raise(ExceptionCode::VirtualInstruction, mode(), $encoding);
+    raise(ExceptionCode::VirtualInstruction, $encoding);
   }
 
   # note: this will default to "all"

@@ -460,7 +460,7 @@ namespace udb {
       InstBase* inst = reinterpret_cast<InstBase*>(m_execute_instruction_storage.data());
       if (!_decode(m_pc, encoding, inst)) {
         try {
-          raise(ExceptionCode{ExceptionCode::IllegalInstruction}, mode(), encoding);
+          raise(ExceptionCode{ExceptionCode::IllegalInstruction}, encoding);
         } catch (const AbortInstruction&) {
           throw; // propagate to outer instruction handler
         }

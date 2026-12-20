@@ -192,11 +192,11 @@ function get_and_validate_stack_pointer {
   }
   body {
     if (sp < $bits(CSR[qc.mstkbottomaddr])) {
-      raise(ExceptionCode::SpOutOfRange, mode(), encoding);
+      raise(ExceptionCode::SpOutOfRange, encoding);
     } else if (sp > $bits(CSR[qc.mstktopaddr])) {
-      raise(ExceptionCode::SpOutOfRange, mode(), encoding);
+      raise(ExceptionCode::SpOutOfRange, encoding);
     } else if ((sp & 0xf) != 0) {
-      raise(ExceptionCode::IllegalStackPointer, mode(), encoding);
+      raise(ExceptionCode::IllegalStackPointer, encoding);
     }
     return sp;
   }

@@ -86,7 +86,7 @@ namespace udb {
       m_cur_inst = reinterpret_cast<InstBase*>(m_run_one_inst_storage.data());
       if (_decode(m_pc, enc, m_cur_inst) == false) {
         try {
-          raise(ExceptionCode{ExceptionCode::IllegalInstruction}, mode(), m_params.REPORT_ENCODING_IN_MTVAL_ON_ILLEGAL_INSTRUCTION.value() ? enc : decltype(enc){0});
+          raise(ExceptionCode{ExceptionCode::IllegalInstruction}, m_params.REPORT_ENCODING_IN_MTVAL_ON_ILLEGAL_INSTRUCTION.value() ? enc : decltype(enc){0});
         } catch (const AbortInstruction& e) {
           return StopReason::Exception;
         }
@@ -171,7 +171,7 @@ namespace udb {
           m_cur_inst = current_bb->alloc_inst();
           if (_decode(m_pc, enc, m_cur_inst) == false) {
             try {
-              raise(ExceptionCode{ExceptionCode::IllegalInstruction}, mode(), m_params.REPORT_ENCODING_IN_MTVAL_ON_ILLEGAL_INSTRUCTION.value() ? enc : decltype(enc){0});
+              raise(ExceptionCode{ExceptionCode::IllegalInstruction}, m_params.REPORT_ENCODING_IN_MTVAL_ON_ILLEGAL_INSTRUCTION.value() ? enc : decltype(enc){0});
             } catch (const AbortInstruction& e) {
               return StopReason::Exception;
             }

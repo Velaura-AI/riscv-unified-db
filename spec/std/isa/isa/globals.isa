@@ -402,7 +402,7 @@ function reserved_instruction {
   }
   body {
     if (TRAP_ON_UNIMPLEMENTED_INSTRUCTION) {
-      raise(ExceptionCode::IllegalInstruction, mode(), encoding);
+      raise(ExceptionCode::IllegalInstruction, encoding);
     } else {
       unpredictable("Unimplemented instruction that does not trap");
     }
@@ -417,7 +417,7 @@ function unimplemented_csr {
   }
   body {
     if (TRAP_ON_UNIMPLEMENTED_CSR) {
-      raise(ExceptionCode::IllegalInstruction, mode(), encoding);
+      raise(ExceptionCode::IllegalInstruction, encoding);
     } else {
       unpredictable("Accessing an unimplmented CSR");
     }
@@ -625,10 +625,15 @@ function raise_guest_page_fault {
   arguments MemoryOperation op, # op type
     XReg gpa, # guest physical address
     XReg gva, # guest virtual address
-    XReg tinst_value, # value for *tinst
-    PrivilegeMode from_mode # effective privilege mode for reporting
+    XReg tinst_value # value for *tinst
   description {
     Raise a guest page fault exception.
+
+    xPP and xPV record the hart's actual privilege and virtualization mode (mode()): "When a trap is taken from privilege mode y into privilege mode x, ... xPP is set
+    to y" (privileged spec, tag mstatus_xpie_xie_xpp_trap_op), and MPV/SPV take V at the time of
+    the trap (mstatus_mpv_op), and hstatus.SPVP the nominal privilege mode at the time of the
+    trap (hstatus_spvp_op). MPRV changes only the mode loads and stores are translated and
+    checked in, not the mode a trap comes from. Spike's take_trap does the same.
   }
   body {
     ExceptionCode code;
@@ -660,10 +665,9 @@ function raise_guest_page_fault {
       CSR[scause].INT = 1'b0;
       CSR[scause].CODE = $bits(code);
       CSR[hstatus].GVA = 1;
-      CSR[hstatus].SPV = 1;
-      # guest page faults always come from a virtual mode
-      CSR[hstatus].SPVP = $bits(from_mode)[0];
-      CSR[mstatus].SPP = $bits(from_mode)[0];
+      CSR[hstatus].SPV = $bits(mode())[2];
+      CSR[hstatus].SPVP = $bits(mode())[0];
+      CSR[mstatus].SPP = $bits(mode())[0];
       # push the interrupt-enable stack (see raise_precise); sret restores SIE from SPIE
       CSR[mstatus].SPIE = CSR[mstatus].SIE;
       CSR[mstatus].SIE = 1'b0;
@@ -671,11 +675,11 @@ function raise_guest_page_fault {
       assert(handling_mode == PrivilegeMode::M, "unexpected privilege mode");
       CSR[mtval2].VALUE = write_gpa_in_tval ? (gpa >> 2) : 0;
       CSR[mtinst].VALUE = tinst_value;
-      CSR[mstatus].MPP = $bits(from_mode)[1 : 0];
+      CSR[mstatus].MPP = $bits(mode())[1 : 0];
       if (MXLEN == 64) {
-        CSR[mstatus].MPV = 1;
+        CSR[mstatus].MPV = $bits(mode())[2];
       } else {
-        CSR[mstatush].MPV = 1;
+        CSR[mstatush].MPV = $bits(mode())[2];
       } # push the interrupt-enable stack (see raise_precise); mret restores MIE from MPIE
       CSR[mstatus].MPIE = CSR[mstatus].MIE;
       CSR[mstatus].MIE = 1'b0;
@@ -692,11 +696,9 @@ function raise_guest_page_fault {
 
 function raise {
   arguments ExceptionCode exception_code, # exception code to raise
-    PrivilegeMode from_mode,
-    # the effective mode to raise from (may be different than actual current mode)
     XReg tval # value to write into tval
   description {
-    Raise synchronous exception number `exception_code`.
+    Raise synchronous exception number `exception_code`, from the hart's current mode.
 
     The exception may be imprecise, and will cause execution to enter an
     unpredictable state, if PRECISE_SYNCHRONOUS_EXCEPTIONS is false.
@@ -707,21 +709,28 @@ function raise {
     if (!PRECISE_SYNCHRONOUS_EXCEPTIONS) {
       unpredictable("Imprecise synchronous exception");
     } else {
-      raise_precise(exception_code, from_mode, tval);
+      raise_precise(exception_code, tval);
     }
   }
 }
 
 function raise_precise {
   arguments ExceptionCode exception_code, # exception code to raise
-    PrivilegeMode from_mode,
-    # the effective mode to raise from (may be different than actual current mode)
     XReg tval # value to write into tval
   description {
     Raise synchronous exception number `exception_code`.
+
+    xPP, xPV and the virtual-mode tests below use the hart's actual privilege and virtualization
+    mode (mode()): "When a trap is taken from privilege mode y into privilege
+    mode x, ... xPP is set to y" (privileged spec, tag mstatus_xpie_xie_xpp_trap_op), and MPV/SPV
+    take V at the time of the trap (mstatus_mpv_op). MPRV changes only the mode loads and stores
+    are translated and checked in (mstatus_mprv_ldst_op), not the mode a trap comes from; Spike's
+    take_trap writes MPP from state.prv and MPV from state.v. A caller passes no mode: an access
+    checked in MPRV's effective mode still traps from the hart's own.
   }
   body {
     PrivilegeMode handling_mode = exception_handling_mode(exception_code);
+    PrivilegeMode trap_from = mode();
 
     if (handling_mode == PrivilegeMode::M) {
       CSR[mepc].PC = $pc;
@@ -736,7 +745,7 @@ function raise_precise {
         # (when these are non-zero values, raise_guest_page_fault should be callecd)
         CSR[mtval2].VALUE = 0;
         CSR[mtinst].VALUE = 0;
-        if (from_mode == PrivilegeMode::VU || from_mode == PrivilegeMode::VS) {
+        if (trap_from == PrivilegeMode::VU || trap_from == PrivilegeMode::VS) {
           if (MXLEN == 32) {
             CSR[mstatush].MPV = 1;
           } else {
@@ -750,7 +759,7 @@ function raise_precise {
           }
         }
       }
-      CSR[mstatus].MPP = $bits(from_mode);
+      CSR[mstatus].MPP = $bits(trap_from)[1 : 0];
       # push the interrupt-enable stack: the handler runs with M-mode interrupts disabled, and
       # mret restores MIE from MPIE
       CSR[mstatus].MPIE = CSR[mstatus].MIE;
@@ -763,7 +772,7 @@ function raise_precise {
       $pc = {CSR[stvec].BASE, 2'b00};
       CSR[scause].INT = 1'b0;
       CSR[scause].CODE = $bits(exception_code);
-      CSR[mstatus].SPP = $bits(from_mode)[0];
+      CSR[mstatus].SPP = $bits(trap_from)[0];
       # push the interrupt-enable stack (see the M-mode case); sret restores SIE from SPIE
       CSR[mstatus].SPIE = CSR[mstatus].SIE;
       CSR[mstatus].SIE = 1'b0;
@@ -772,8 +781,8 @@ function raise_precise {
         # (when these are non-zero values, raise_guest_page_fault should be callecd)
         CSR[htval].VALUE = 0;
         CSR[htinst].VALUE = 0;
-        CSR[hstatus].SPV = $bits(from_mode)[2];
-        if (from_mode == PrivilegeMode::VU || from_mode == PrivilegeMode::VS) {
+        CSR[hstatus].SPV = $bits(trap_from)[2];
+        if (trap_from == PrivilegeMode::VU || trap_from == PrivilegeMode::VS) {
           CSR[hstatus].SPV = 1;
           if (((exception_code == ExceptionCode::Breakpoint) &&
                 (REPORT_VA_IN_STVAL_ON_BREAKPOINT)) ||
@@ -800,7 +809,7 @@ function raise_precise {
           } else {
             CSR[hstatus].GVA = 0;
           }
-          CSR[hstatus].SPVP = $bits(from_mode)[0];
+          CSR[hstatus].SPVP = $bits(trap_from)[0];
         } else {
           CSR[hstatus].SPV = 0;
           CSR[hstatus].GVA = 0;
@@ -814,7 +823,7 @@ function raise_precise {
       $pc = {CSR[vstvec].BASE, 2'b00};
       CSR[vscause].INT = 1'b0;
       CSR[vscause].CODE = $bits(exception_code);
-      CSR[vsstatus].SPP = $bits(from_mode)[0];
+      CSR[vsstatus].SPP = $bits(trap_from)[0];
       # push the interrupt-enable stack (see the M-mode case); sret restores SIE from SPIE
       CSR[vsstatus].SPIE = CSR[vsstatus].SIE;
       CSR[vsstatus].SIE = 1'b0;
@@ -854,10 +863,10 @@ function jump {
     # raise a misaligned exception if address is not aligned to IALIGN
     if ((ialign() == 16) && ((target_addr & 0x1) != 0)) {
       # the target PC is not halfword-aligned
-      raise(ExceptionCode::InstructionAddressMisaligned, mode(), target_addr);
+      raise(ExceptionCode::InstructionAddressMisaligned, target_addr);
     } else if ((ialign() == 32) && (target_addr & 0x3) != 0) {
       # the target PC is not word-aligned
-      raise(ExceptionCode::InstructionAddressMisaligned, mode(), target_addr);
+      raise(ExceptionCode::InstructionAddressMisaligned, target_addr);
     }
 
     $pc = target_addr;
@@ -878,7 +887,7 @@ function jump_halfword {
     if (ialign() != 16) {
       if ((target_hw_addr & 0x3) != 0) {
         # the target PC is not word-aligned
-        raise(ExceptionCode::InstructionAddressMisaligned, mode(), target_hw_addr);
+        raise(ExceptionCode::InstructionAddressMisaligned, target_hw_addr);
       }
     }
 
@@ -1336,11 +1345,14 @@ function access_check {
     U32 access_size,
     XReg vaddr,
     MemoryOperation type,
-    ExceptionCode fault_type,
-    PrivilegeMode from_mode
+    ExceptionCode fault_type
   description {
     Checks if the physical address paddr is able to access memory, and raises
     the appropriate exception if not.
+
+    It takes no mode: the trap records the hart's actual mode (raise_precise), and the mode the
+    access is checked in is access_ok's. So a load or store computes no mode for it on the
+    fast path.
 
     The decision is access_ok's. A result cached by cached_access_check skips it; an allowed
     access whose whole 4 KiB page is also allowed is offered to maybe_cache_access_check. Only
@@ -1352,7 +1364,7 @@ function access_check {
     }
 
     if (!access_ok(paddr, access_size, type)) {
-      raise(fault_type, from_mode, vaddr);
+      raise(fault_type, vaddr);
     }
 
     # the whole page is asked separately: a page-wide true answer makes every access inside the
@@ -1683,28 +1695,28 @@ function translate_gstage {
       return result;
     } else if (SV32X4_TRANSLATION && CSR[hgatp].MODE == $bits(HgatpMode::Sv32x4)) {
       # Sv39
-      return gstage_page_walk(32, 34, 32, 2, gpaddr, vaddr, op, effective_mode, false, encoding);
+      return gstage_page_walk(32, 34, 32, 2, gpaddr, vaddr, op, false, encoding);
     } else if (SV39X4_TRANSLATION && CSR[hgatp].MODE == $bits(HgatpMode::Sv39x4)) {
       # Sv39
-      return gstage_page_walk(39, 56, 64, 3, gpaddr, vaddr, op, effective_mode, false, encoding);
+      return gstage_page_walk(39, 56, 64, 3, gpaddr, vaddr, op, false, encoding);
     } else if (SV48X4_TRANSLATION && CSR[hgatp].MODE == $bits(HgatpMode::Sv48x4)) {
       # Sv48
-      return gstage_page_walk(48, 56, 64, 4, gpaddr, vaddr, op, effective_mode, false, encoding);
+      return gstage_page_walk(48, 56, 64, 4, gpaddr, vaddr, op, false, encoding);
     } else if (SV57X4_TRANSLATION && CSR[hgatp].MODE == $bits(HgatpMode::Sv57x4)) {
       # Sv57
-      return gstage_page_walk(57, 56, 64, 5, gpaddr, vaddr, op, effective_mode, false, encoding);
+      return gstage_page_walk(57, 56, 64, 5, gpaddr, vaddr, op, false, encoding);
     } else {
       # Invalid mode
       if (op == MemoryOperation::Read) {
         raise_guest_page_fault(op, gpaddr, vaddr, tinst_value_for_guest_page_fault(op, encoding,
-                true), effective_mode);
+                true));
       } else if (op == MemoryOperation::Write || op == MemoryOperation::ReadModifyWrite) {
         raise_guest_page_fault(op, gpaddr, vaddr, tinst_value_for_guest_page_fault(op, encoding,
-                true), effective_mode);
+                true));
       } else {
         assert(op == MemoryOperation::Fetch, "unexpected memory op");
         raise_guest_page_fault(op, gpaddr, vaddr, tinst_value_for_guest_page_fault(op, encoding,
-                true), effective_mode);
+                true));
       }
     }
   }
@@ -1939,8 +1951,6 @@ function gstage_page_walk {
     XReg gpaddr, # the guest physical address to translate
     XReg vaddr, # the original virtual address to translate
     MemoryOperation op, # the operation type
-    PrivilegeMode effective_mode,
-    # the mode for this walk (usually effective_ldst_mode(), though different for HLV/HLX/HSV)
     Boolean for_final_vs_pte,
     # true when this walk is for a final translation, rather than an intermediate VS-stage translation to get the paddr of a guest PTE
     Bits<INSTR_ENC_SIZE> encoding # encoding of the instruction causing this access
@@ -1986,7 +1996,7 @@ function gstage_page_walk {
     U32 max_gpa_width = LEVELS * VPN_SIZE + 2 + 12;
     if (gpaddr >> max_gpa_width != 0) {
       # Guest physical address is too large for the page table
-      raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+      raise_guest_page_fault(op, gpaddr, vaddr, tinst);
     }
 
     ppn = CSR[hgatp].PPN;
@@ -2000,10 +2010,9 @@ function gstage_page_walk {
 
       # check hw page table access permission
       if (!pma_applies?(PmaAttribute::HardwarePageTableRead, pte_paddr, PTESIZE)) {
-        raise(access_fault_code, PrivilegeMode::U, vaddr);
+        raise(access_fault_code, vaddr);
       }
-      access_check(pte_paddr, PTESIZE, vaddr, MemoryOperation::Read, access_fault_code,
-          effective_mode);
+      access_check(pte_paddr, PTESIZE, vaddr, MemoryOperation::Read, access_fault_code);
 
       XReg pte = read_physical_memory(PTESIZE, pte_paddr);
       PteFlags pte_flags = pte[9 : 0];
@@ -2012,38 +2021,38 @@ function gstage_page_walk {
         # check if any reserved bits are set
         # Sv32 has no reserved bits, and Sv39/48/57 all have reserved bits at 58:54
         if ((VA_SIZE != 32) && (pte[58 : 54] != 0)) {
-          raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+          raise_guest_page_fault(op, gpaddr, vaddr, tinst);
         }
         if (!implemented?(ExtensionName::Svrsw60t59b)) {
           if ((PTESIZE >= 64) && pte[60 : 59] != 0) {
             # 60:59 are reserved if Svrsw60t59b is not supported
-            raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+            raise_guest_page_fault(op, gpaddr, vaddr, tinst);
           }
         }
         if (!implemented?(ExtensionName::Svnapot)) {
           if ((PTESIZE >= 64) && pte[63] != 0) {
             # N is reserved if Svnapot is not supported
-            raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+            raise_guest_page_fault(op, gpaddr, vaddr, tinst);
           }
         }
         if ((PTESIZE >= 64) && !pbmte && (pte[62 : 61] != 0)) {
           # PBMTE is reserved when Svpbmt is not enabled
-          raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+          raise_guest_page_fault(op, gpaddr, vaddr, tinst);
         }
         if ((PTESIZE >= 64) && pbmte && (pte[62 : 61] == 3)) {
           # PBMTE == 3 is reserved
-          raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+          raise_guest_page_fault(op, gpaddr, vaddr, tinst);
         }
       }
 
       if (pte_flags.V == 0) {
         # page table entry is not valid
-        raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+        raise_guest_page_fault(op, gpaddr, vaddr, tinst);
       }
 
       if (pte_flags.R == 0 && pte_flags.W == 1) {
         # Writable pages must also be readable
-        raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+        raise_guest_page_fault(op, gpaddr, vaddr, tinst);
       }
 
       if (pte_flags.R == 1 || pte_flags.X == 1) {
@@ -2051,26 +2060,26 @@ function gstage_page_walk {
         if (pte_flags.U == 0) {
           # all g-stage tables *must* be user mode accessible
           # since all g-stage accesses appear like U-mode accesses
-          raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+          raise_guest_page_fault(op, gpaddr, vaddr, tinst);
         }
 
         if (((op == MemoryOperation::Write) || (op == MemoryOperation::ReadModifyWrite)) &&
               (pte_flags.W == 0)) {
           # not write permission for store
-          raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+          raise_guest_page_fault(op, gpaddr, vaddr, tinst);
         } else if ((op == MemoryOperation::Fetch) && (pte_flags.X == 0)) {
           # no execute permission
-          raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+          raise_guest_page_fault(op, gpaddr, vaddr, tinst);
         } else if ((op == MemoryOperation::Read) || (op == MemoryOperation::ReadModifyWrite)) {
           if (((!mxr) && (pte_flags.R == 0)) || ((mxr) && (pte_flags.X == 0 && pte_flags.R == 0))) {
             # no read permission
-            raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+            raise_guest_page_fault(op, gpaddr, vaddr, tinst);
           }
         }
 
         # ensure remaining PPN bits are zero, otherwise there is a misaligned super page
         if ((i > 0) && (pte[(i - 1) * VPN_SIZE : 0] != 0)) {
-          raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+          raise_guest_page_fault(op, gpaddr, vaddr, tinst);
         }
 
         # check access and dirty bits
@@ -2083,14 +2092,13 @@ function gstage_page_walk {
             # Svadu requires page tables to be located in memory with hardware page-table write access
             # and RsrvEventual PMA
             if (!pma_applies?(PmaAttribute::RsrvEventual, pte_paddr, PTESIZE)) {
-              raise(access_fault_code, PrivilegeMode::U, vaddr);
+              raise(access_fault_code, vaddr);
             }
             if (!pma_applies?(PmaAttribute::HardwarePageTableWrite, pte_paddr, PTESIZE)) {
-              raise(access_fault_code, PrivilegeMode::U, vaddr);
+              raise(access_fault_code, vaddr);
             }
 
-            access_check(pte_paddr, PTESIZE, vaddr, MemoryOperation::Write, access_fault_code,
-                effective_mode);
+            access_check(pte_paddr, PTESIZE, vaddr, MemoryOperation::Write, access_fault_code);
 
             Boolean success;
             Bits<PTESIZE> updated_pte;
@@ -2126,30 +2134,30 @@ function gstage_page_walk {
             }
           } else {
             # A or D bit needs updated
-            raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+            raise_guest_page_fault(op, gpaddr, vaddr, tinst);
           }
         }
       } else {
         # pointer to next level
         if (i == 0) {
           # a pointer can't exist on the last level
-          raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+          raise_guest_page_fault(op, gpaddr, vaddr, tinst);
         }
 
         if (pte_flags.D == 1 || pte_flags.A == 1 || pte_flags.U == 1) {
           # D, A, and U are reserved in non-leaf PTEs
-          raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+          raise_guest_page_fault(op, gpaddr, vaddr, tinst);
         }
 
         if (xlen() == 64) {
           if ((VA_SIZE != 32) && (pte[62 : 61] != 0)) {
             # PBMT must be zero in a pointer PTE
-            raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+            raise_guest_page_fault(op, gpaddr, vaddr, tinst);
           }
 
           if ((VA_SIZE != 32) && pte[63] != 0) {
             # N must be zero in a pointer PTE
-            raise_guest_page_fault(op, gpaddr, vaddr, tinst, effective_mode);
+            raise_guest_page_fault(op, gpaddr, vaddr, tinst);
           }
         }
 
@@ -2266,7 +2274,7 @@ function stage1_page_walk {
       # non-canonical virtual address raises a page fault
       # note that if pointer masking is enabled,
       # vaddr has already been transformed before reaching here
-      raise(page_fault_code, mode(), vaddr);
+      raise(page_fault_code, vaddr);
     }
 
     for (U32 I = (LEVELS - 1); I >= 0; I--) {
@@ -2282,12 +2290,11 @@ function stage1_page_walk {
 
       # check hw page table access permission
       if (!pma_applies?(PmaAttribute::HardwarePageTableRead, pte_phys.paddr, PTESIZE)) {
-        raise(access_fault_code, mode(), vaddr);
+        raise(access_fault_code, vaddr);
       }
 
       # perform access check on the physical address of pte before it's used
-      access_check(pte_phys.paddr, PTESIZE, vaddr, MemoryOperation::Read, access_fault_code,
-          effective_mode);
+      access_check(pte_phys.paddr, PTESIZE, vaddr, MemoryOperation::Read, access_fault_code);
 
       XReg pte = read_physical_memory(PTESIZE, pte_phys.paddr);
       PteFlags pte_flags = pte[9 : 0];
@@ -2298,18 +2305,18 @@ function stage1_page_walk {
       # check if any reserved bits are set
       # Sv32 has no reserved bits, and Sv39/48/57 all have reserved bits at 58:54
       if ((xlen() == 64) && (VA_SIZE != 32) && (pte[58 : 54] != 0)) {
-        raise(page_fault_code, mode(), vaddr);
+        raise(page_fault_code, vaddr);
       }
 
       if (pte_flags.V == 0) {
         # invalid entry
-        raise(page_fault_code, mode(), vaddr);
+        raise(page_fault_code, vaddr);
       }
 
       if (!sse) {
         if ((pte_flags.R == 0) && (pte_flags.W == 1)) {
           # write permission must also have read permission
-          raise(page_fault_code, mode(), vaddr);
+          raise(page_fault_code, vaddr);
         }
       }
 
@@ -2317,26 +2324,26 @@ function stage1_page_walk {
         if (pbmte) {
           # PBMT == 3 is reserved
           if (pte[62 : 61] == 3) {
-            raise(page_fault_code, mode(), vaddr);
+            raise(page_fault_code, vaddr);
           }
         } else {
           # PBMT is reserved if Svpbmt is not supported)
           if ((PTESIZE >= 64) && (pte[62 : 61] != 0)) {
-            raise(page_fault_code, mode(), vaddr);
+            raise(page_fault_code, vaddr);
           }
         }
 
         if (!implemented?(ExtensionName::Svrsw60t59b)) {
           if ((PTESIZE >= 64) && pte[60 : 59] != 0) {
             # 60:59 are reserved if Svrsw60t59b is not supported
-            raise(page_fault_code, mode(), vaddr);
+            raise(page_fault_code, vaddr);
           }
         }
 
         if (!implemented?(ExtensionName::Svnapot)) {
           if ((PTESIZE >= 64) && (pte[63] != 0)) {
             # N is reserved if Svnapot is not supported
-            raise(page_fault_code, mode(), vaddr);
+            raise(page_fault_code, vaddr);
           }
         }
       }
@@ -2350,37 +2357,37 @@ function stage1_page_walk {
         if (op == MemoryOperation::Read || op == MemoryOperation::ReadModifyWrite) {
           if (((!mxr) && (pte_flags.R == 0)) || ((mxr) && (pte_flags.X == 0 && pte_flags.R == 0))) {
             # no read permission
-            raise(page_fault_code, mode(), vaddr);
+            raise(page_fault_code, vaddr);
           }
 
           if (effective_mode == PrivilegeMode::U && pte_flags.U == 0) {
             # U-mode can never access supervisor page
-            raise(page_fault_code, mode(), vaddr);
+            raise(page_fault_code, vaddr);
           } else if (CSR[misa].H == 1 && effective_mode == PrivilegeMode::VU && pte_flags.U == 0) {
             # VU-mode can never access supervisor page
-            raise(page_fault_code, mode(), vaddr);
+            raise(page_fault_code, vaddr);
           } else if (effective_mode == PrivilegeMode::S && pte_flags.U == 1 && !sum) {
             # S-mode cannot access User page unless mstatus.SUM == 1
-            raise(page_fault_code, mode(), vaddr);
+            raise(page_fault_code, vaddr);
           } else if (effective_mode == PrivilegeMode::VS && pte_flags.U == 1 && !sum) {
             # VS-mode cannot access User page unless vsstatus.SUM == 1
-            raise(page_fault_code, mode(), vaddr);
+            raise(page_fault_code, vaddr);
           }
         }
         if (((op == MemoryOperation::Write) || (op == MemoryOperation::ReadModifyWrite)) &&
               (pte_flags.W == 0)) {
           # no write permission
-          raise(page_fault_code, mode(), vaddr);
+          raise(page_fault_code, vaddr);
         } else if ((op == MemoryOperation::Fetch) && (pte_flags.X == 0)) {
           # no execute permission
-          raise(page_fault_code, mode(), vaddr);
+          raise(page_fault_code, vaddr);
         } else if ((op == MemoryOperation::Fetch) && ss_page) {
           # fetch from Shadow Stack never allowed
-          raise(page_fault_code, mode(), vaddr);
+          raise(page_fault_code, vaddr);
         }
 
         # ensure remaining PPN bits are zero, otherwise there is a misaligned super page
-        raise(page_fault_code, mode(), vaddr) if ((I > 0) && (pte[I * VPN_SIZE + 10 : 10] != 0));
+        raise(page_fault_code, vaddr) if ((I > 0) && (pte[I * VPN_SIZE + 10 : 10] != 0));
 
         # check access and dirty bits
         if ((pte_flags.A == 0) # access is clear
@@ -2399,14 +2406,13 @@ function stage1_page_walk {
             # Svadu requires page tables to be located in memory with hardware page-table write access
             # and RsrvEventual PMA
             if (!pma_applies?(PmaAttribute::RsrvEventual, pte_phys.paddr, PTESIZE)) {
-              raise(access_fault_code, effective_mode, vaddr);
+              raise(access_fault_code, vaddr);
             }
             if (!pma_applies?(PmaAttribute::HardwarePageTableWrite, pte_phys.paddr, PTESIZE)) {
-              raise(access_fault_code, effective_mode, vaddr);
+              raise(access_fault_code, vaddr);
             }
 
-            access_check(pte_phys.paddr, PTESIZE, vaddr, MemoryOperation::Write, access_fault_code,
-                effective_mode);
+            access_check(pte_phys.paddr, PTESIZE, vaddr, MemoryOperation::Write, access_fault_code);
 
             Boolean success;
             Bits<PTESIZE> updated_pte;
@@ -2450,7 +2456,7 @@ function stage1_page_walk {
             }
           } else {
             # A or D bit needs updated
-            raise(page_fault_code, mode(), vaddr);
+            raise(page_fault_code, vaddr);
           }
         }
 
@@ -2471,22 +2477,22 @@ function stage1_page_walk {
 
         if (I == 0) {
           # a pointer can't exist on the last level
-          raise(page_fault_code, mode(), vaddr);
+          raise(page_fault_code, vaddr);
         }
 
         if (pte_flags.D == 1 || pte_flags.A == 1 || pte_flags.U == 1) {
           # D, A, and U are reserved in non-leaf PTEs
-          raise(page_fault_code, mode(), vaddr);
+          raise(page_fault_code, vaddr);
         }
 
         if ((xlen() == 64) && (VA_SIZE != 32) && (pte[62 : 61] != 0)) {
           # PBMT must be zero in a pointer PTE
-          raise(page_fault_code, mode(), vaddr);
+          raise(page_fault_code, vaddr);
         }
 
         if ((xlen() == 64) && (VA_SIZE != 32) && pte[63] != 0) {
           # N must be zero in a pointer PTE
-          raise(page_fault_code, mode(), vaddr);
+          raise(page_fault_code, vaddr);
         }
 
         # fall through to next level
@@ -2547,12 +2553,12 @@ function translate {
 
     if (translation_mode == SatpMode::Reserved) {
       if (op == MemoryOperation::Read) {
-        raise(ExceptionCode::LoadPageFault, mode(), vaddr);
+        raise(ExceptionCode::LoadPageFault, vaddr);
       } else if (op == MemoryOperation::Write || op == MemoryOperation::ReadModifyWrite) {
-        raise(ExceptionCode::StoreAmoPageFault, mode(), vaddr);
+        raise(ExceptionCode::StoreAmoPageFault, vaddr);
       } else {
         assert(op == MemoryOperation::Fetch, "Unexpected memory operation");
-        raise(ExceptionCode::InstructionPageFault, mode(), vaddr);
+        raise(ExceptionCode::InstructionPageFault, vaddr);
       }
     }
 
@@ -2704,7 +2710,7 @@ function read_memory_aligned {
 
     # may raise an exception
     access_check(result.paddr, LEN, virtual_address, MemoryOperation::Read,
-        ExceptionCode::LoadAccessFault, effective_ldst_mode());
+        ExceptionCode::LoadAccessFault);
 
     if (rl == 1'b1) {
       memory_model_release();
@@ -2752,7 +2758,7 @@ function read_memory {
 
       if (misaligned_is_atomic?(LEN, physical_address)) {
         access_check(physical_address, LEN, virtual_address, MemoryOperation::Read,
-            ExceptionCode::LoadAccessFault, effective_ldst_mode());
+            ExceptionCode::LoadAccessFault);
         return read_physical_memory(LEN, physical_address);
       }
     }
@@ -2767,9 +2773,9 @@ function read_memory {
           ? translate(virtual_address, MemoryOperation::Read, effective_ldst_mode(), encoding).paddr
           : virtual_address;
         access_check(physical_address, LEN, virtual_address, MemoryOperation::Read,
-            ExceptionCode::LoadAccessFault, effective_ldst_mode());
+            ExceptionCode::LoadAccessFault);
       }
-      raise(ExceptionCode::LoadAddressMisaligned, mode(), virtual_address);
+      raise(ExceptionCode::LoadAddressMisaligned, virtual_address);
     } else {
 
       # misaligned, must break into multiple reads
@@ -2838,7 +2844,7 @@ function read_memory_xlen_aligned {
 
     # may raise an exception
     access_check(result.paddr, xlen(), virtual_address, MemoryOperation::Read,
-        ExceptionCode::LoadAccessFault, effective_ldst_mode());
+        ExceptionCode::LoadAccessFault);
 
     if (xlen() == 32) {
       return read_physical_memory(32, result.paddr);
@@ -2928,7 +2934,7 @@ function load_reserved {
       : virtual_address;
 
     if (pma_applies?(PmaAttribute::RsrvNone, physical_address, N)) {
-      raise(ExceptionCode::LoadAccessFault, mode(), virtual_address);
+      raise(ExceptionCode::LoadAccessFault, virtual_address);
     }
 
     if (aq == 1) {
@@ -2973,12 +2979,12 @@ function store_conditional {
       : virtual_address;
 
     if (pma_applies?(PmaAttribute::RsrvNone, physical_address, N)) {
-      raise(ExceptionCode::StoreAmoAccessFault, mode(), virtual_address);
+      raise(ExceptionCode::StoreAmoAccessFault, virtual_address);
     }
 
     # failed SC still looks like a store to memory protection
     access_check(physical_address, N, virtual_address, MemoryOperation::Write,
-        ExceptionCode::StoreAmoAccessFault, effective_ldst_mode());
+        ExceptionCode::StoreAmoAccessFault);
 
     # acquire/release occur regardless of whether or not the SC succeeds
     if (aq == 1) {
@@ -3042,7 +3048,7 @@ function amo {
     Boolean aligned = is_naturally_aligned(N, virtual_address);
 
     if (!aligned && MISALIGNED_LDST_EXCEPTION_PRIORITY == "high") {
-      raise(ExceptionCode::StoreAmoAddressMisaligned, mode(), virtual_address);
+      raise(ExceptionCode::StoreAmoAddressMisaligned, virtual_address);
     }
 
     Bits<PHYS_ADDR_WIDTH> physical_address = (CSR[misa].S == 1)
@@ -3054,21 +3060,21 @@ function amo {
     # reads and writes the location, so it needs read AND write permission; whichever is missing,
     # the fault is a store/AMO access fault, never a load access fault
     access_check(physical_address, N, virtual_address, MemoryOperation::Read,
-        ExceptionCode::StoreAmoAccessFault, effective_ldst_mode());
+        ExceptionCode::StoreAmoAccessFault);
     access_check(physical_address, N, virtual_address, MemoryOperation::Write,
-        ExceptionCode::StoreAmoAccessFault, effective_ldst_mode());
+        ExceptionCode::StoreAmoAccessFault);
 
     # PMA Atomicity checks
     if (pma_applies?(PmaAttribute::AmoNone, physical_address, N)) {
-      raise(ExceptionCode::StoreAmoAccessFault, mode(), virtual_address);
+      raise(ExceptionCode::StoreAmoAccessFault, virtual_address);
     } else if (((op == AmoOperation::Add || op == AmoOperation::Max || op == AmoOperation::Maxu ||
           op == AmoOperation::Min || op == AmoOperation::Minu))) {
       if (!pma_applies?(PmaAttribute::AmoArithmetic, physical_address, N)) {
-        raise(ExceptionCode::StoreAmoAccessFault, mode(), virtual_address);
+        raise(ExceptionCode::StoreAmoAccessFault, virtual_address);
       }
     } else if (((op == AmoOperation::And || op == AmoOperation::Or || op == AmoOperation::Xor))) {
       if (!pma_applies?(PmaAttribute::AmoLogical, physical_address, N)) {
-        raise(ExceptionCode::StoreAmoAccessFault, mode(), virtual_address);
+        raise(ExceptionCode::StoreAmoAccessFault, virtual_address);
       }
     } else {
       assert(pma_applies?(PmaAttribute::AmoSwap, physical_address, N) &&
@@ -3079,7 +3085,7 @@ function amo {
     # pma alignment checks
     if (!aligned &&
           !misaligned_is_atomic?(N, physical_address)) {
-      raise(ExceptionCode::StoreAmoAddressMisaligned, mode(), virtual_address);
+      raise(ExceptionCode::StoreAmoAddressMisaligned, virtual_address);
     }
 
     if (N == 32) {
@@ -3113,7 +3119,7 @@ function write_memory_aligned {
 
     # may raise an exception
     access_check(physical_address, LEN, virtual_address, MemoryOperation::Write,
-        ExceptionCode::StoreAmoAccessFault, effective_ldst_mode());
+        ExceptionCode::StoreAmoAccessFault);
 
     if (rl == 1'b1) {
       memory_model_release();
@@ -3159,7 +3165,7 @@ function write_memory {
 
       if (misaligned_is_atomic?(LEN, physical_address)) {
         access_check(physical_address, LEN, virtual_address, MemoryOperation::Write,
-            ExceptionCode::StoreAmoAccessFault, effective_ldst_mode());
+            ExceptionCode::StoreAmoAccessFault);
         write_physical_memory(LEN, physical_address, value);
         return;
       }
@@ -3176,9 +3182,9 @@ function write_memory {
               encoding).paddr
           : virtual_address;
         access_check(physical_address, LEN, virtual_address, MemoryOperation::Write,
-            ExceptionCode::StoreAmoAccessFault, effective_ldst_mode());
+            ExceptionCode::StoreAmoAccessFault);
       }
-      raise(ExceptionCode::StoreAmoAddressMisaligned, mode(), virtual_address);
+      raise(ExceptionCode::StoreAmoAddressMisaligned, virtual_address);
     } else {
       # misaligned, must break into multiple reads
       if (MISALIGNED_SPLIT_STRATEGY == "sequential_bytes") {
@@ -3209,7 +3215,7 @@ function write_memory_xlen_aligned {
 
     # may raise an exception
     access_check(physical_address, xlen(), virtual_address, MemoryOperation::Write,
-        ExceptionCode::StoreAmoAccessFault, effective_ldst_mode());
+        ExceptionCode::StoreAmoAccessFault);
 
     if (xlen() == 32) {
       write_physical_memory(32, physical_address, value);
@@ -3279,13 +3285,13 @@ function check_zcmt_enabled {
           (mode() == PrivilegeMode::U && implemented?(ExtensionName::Ssstateen) &&
             CSR[sstateen0].JVT == 1'b0)) {
 
-      raise(ExceptionCode::IllegalInstruction, mode(), encoding);
+      raise(ExceptionCode::IllegalInstruction, encoding);
     } else if ((mode() == PrivilegeMode::VS && implemented?(ExtensionName::Ssstateen) &&
           CSR[hstateen0].JVT == 1'b0) ||
           (mode() == PrivilegeMode::VU && implemented?(ExtensionName::Ssstateen) &&
             (CSR[sstateen0].JVT == 1'b0 || CSR[hstateen0].JVT == 1'b0))) {
 
-      raise(ExceptionCode::VirtualInstruction, mode(), encoding);
+      raise(ExceptionCode::VirtualInstruction, encoding);
     }
   }
 }

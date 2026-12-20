@@ -37,7 +37,7 @@ access:
   vu: always
 operation(): |
   if (implemented?(ExtensionName::Zcmp) && (CSR[misa].C == 1'b0)) {
-    raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+    raise(ExceptionCode::IllegalInstruction, $encoding);
   }
 
   XReg size = xlen() / 8;

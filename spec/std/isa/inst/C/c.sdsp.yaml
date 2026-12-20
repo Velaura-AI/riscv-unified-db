@@ -46,7 +46,7 @@ access:
   vu: always
 operation(): |
   if (implemented?(ExtensionName::C) && (CSR[misa].C == 1'b0)) {
-    raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+    raise(ExceptionCode::IllegalInstruction, $encoding);
   }
 
   XReg virtual_address = X[2] + imm;
@@ -56,7 +56,7 @@ operation(): |
       Bits<64> data = {X[creg2reg(xs2) + 1], X[creg2reg(xs2)]};
       write_memory(64, virtual_address, data, $encoding);
     } else {
-      raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+      raise(ExceptionCode::IllegalInstruction, $encoding);
     }
   } else {
     write_memory(64, virtual_address, X[creg2reg(xs2)], $encoding);

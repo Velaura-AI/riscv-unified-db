@@ -54,7 +54,7 @@ operation(): |
     if (implemented?(ExtensionName::Zclsd)) {
       data = {X[xs2 + 1], X[xs2]};
     } else {
-      raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+      raise(ExceptionCode::IllegalInstruction, $encoding);
     }
   } else {
     data = X[xs2];

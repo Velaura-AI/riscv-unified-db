@@ -33,7 +33,7 @@ access:
   vu: always
 operation(): |
   if (TRAP_ON_EBREAK) {
-    raise_precise(ExceptionCode::Breakpoint, mode(), $pc);
+    raise_precise(ExceptionCode::Breakpoint, $pc);
   } else {
     eei_ebreak();
   }

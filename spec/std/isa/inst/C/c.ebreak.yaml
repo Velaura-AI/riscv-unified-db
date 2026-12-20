@@ -33,10 +33,10 @@ access:
   vu: always
 operation(): |
   if (implemented?(ExtensionName::C) && (CSR[misa].C == 1'b0)) {
-    raise(ExceptionCode::IllegalInstruction, mode(), $encoding);
+    raise(ExceptionCode::IllegalInstruction, $encoding);
   }
   if (TRAP_ON_EBREAK) {
-    raise_precise(ExceptionCode::Breakpoint, mode(), $pc);
+    raise_precise(ExceptionCode::Breakpoint, $pc);
   } else {
     eei_ebreak();
   }

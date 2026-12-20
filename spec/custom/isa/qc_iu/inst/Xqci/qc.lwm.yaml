@@ -39,7 +39,7 @@ access:
 operation(): |
   XReg vaddr = X[rs1] + imm;
   XReg num_words = X[rs2][4 : 0];
-  raise(ExceptionCode::IllegalInstruction, effective_ldst_mode(), $encoding) if ((rd + num_words) > 32);
+  raise(ExceptionCode::IllegalInstruction, $encoding) if ((rd + num_words) > 32);
   for (U32 i = 0; i < num_words; i++) {
     X[rd + i] = read_memory(32, vaddr, $encoding);
     vaddr = vaddr + 4;
