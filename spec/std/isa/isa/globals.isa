@@ -1435,6 +1435,25 @@ function access_ok {
   }
 }
 
+function bare_physical_address {
+  returns Bits<PHYS_ADDR_WIDTH>
+  arguments XReg virtual_address,
+    ExceptionCode code # the access fault to raise: load, store/AMO, or instruction
+  description {
+    The physical address of +virtual_address+ when no address translation applies: the same
+    value. The physical address space has PHYS_ADDR_WIDTH bits, so an address with a bit set at
+    or above bit PHYS_ADDR_WIDTH has no physical address; raises +code+ for it, with the full
+    address as tval, instead of dropping the upper bits (which would reach a different
+    location).
+  }
+  body {
+    if (virtual_address >= (1 `<< PHYS_ADDR_WIDTH)) {
+      raise(code, virtual_address);
+    }
+    return virtual_address[PHYS_ADDR_WIDTH - 1 : 0];
+  }
+}
+
 function base32? {
   returns Boolean
   description {
@@ -2541,9 +2560,16 @@ function translate {
 
     TranslationResult result;
 
+    # the access fault an address with no physical address raises, when nothing translates it
+    ExceptionCode bare_access_fault_code = op == MemoryOperation::Read
+      ? ExceptionCode::LoadAccessFault
+      : (op == MemoryOperation::Fetch
+        ? ExceptionCode::InstructionAccessFault
+        : ExceptionCode::StoreAmoAccessFault);
+
     if (effective_mode == PrivilegeMode::M) {
       # there is no translation in M-mode
-      result.paddr = vaddr;
+      result.paddr = bare_physical_address(vaddr, bare_access_fault_code);
       return result;
     }
 
@@ -2564,7 +2590,7 @@ function translate {
     }
 
     if (translation_mode == SatpMode::Bare) {
-      result.paddr = vaddr;
+      result.paddr = bare_physical_address(vaddr, bare_access_fault_code);
     } else if (xlen() == 32 && translation_mode == SatpMode::Sv32) {
       # Sv32 page table walk
       result = stage1_page_walk(32, 34, 32, 2, vaddr, op, effective_mode, encoding);
@@ -2706,7 +2732,7 @@ function read_memory_aligned {
     if (CSR[misa].S == 1) {
       result = translate(virtual_address, MemoryOperation::Read, effective_ldst_mode(), encoding);
     } else {
-      result.paddr = virtual_address;
+      result.paddr = bare_physical_address(virtual_address, ExceptionCode::LoadAccessFault);
     }
 
     # may raise an exception
@@ -2755,7 +2781,7 @@ function read_memory {
 
       physical_address = (CSR[misa].S == 1)
         ? translate(virtual_address, MemoryOperation::Read, effective_ldst_mode(), encoding).paddr
-        : virtual_address;
+        : bare_physical_address(virtual_address, ExceptionCode::LoadAccessFault);
 
       if (misaligned_is_atomic?(LEN, physical_address)) {
         access_check(physical_address, LEN, virtual_address, MemoryOperation::Read,
@@ -2772,7 +2798,7 @@ function read_memory {
         # do translation to trigger any access/page faults before raising misaligned
         physical_address = (CSR[misa].S == 1)
           ? translate(virtual_address, MemoryOperation::Read, effective_ldst_mode(), encoding).paddr
-          : virtual_address;
+          : bare_physical_address(virtual_address, ExceptionCode::LoadAccessFault);
         access_check(physical_address, LEN, virtual_address, MemoryOperation::Read,
             ExceptionCode::LoadAccessFault);
       }
@@ -2840,7 +2866,7 @@ function read_memory_xlen_aligned {
     if (CSR[misa].S == 1) {
       result = translate(virtual_address, MemoryOperation::Read, effective_ldst_mode(), encoding);
     } else {
-      result.paddr = virtual_address;
+      result.paddr = bare_physical_address(virtual_address, ExceptionCode::LoadAccessFault);
     }
 
     # may raise an exception
@@ -2932,7 +2958,7 @@ function load_reserved {
   body {
     Bits<PHYS_ADDR_WIDTH> physical_address = (CSR[misa].S == 1)
       ? translate(virtual_address, MemoryOperation::Read, effective_ldst_mode(), encoding).paddr
-      : virtual_address;
+      : bare_physical_address(virtual_address, ExceptionCode::LoadAccessFault);
 
     if (pma_applies?(PmaAttribute::RsrvNone, physical_address, N)) {
       raise(ExceptionCode::LoadAccessFault, virtual_address);
@@ -2977,7 +3003,7 @@ function store_conditional {
   body {
     Bits<PHYS_ADDR_WIDTH> physical_address = (CSR[misa].S == 1)
       ? translate(virtual_address, MemoryOperation::Write, effective_ldst_mode(), encoding).paddr
-      : virtual_address;
+      : bare_physical_address(virtual_address, ExceptionCode::StoreAmoAccessFault);
 
     if (pma_applies?(PmaAttribute::RsrvNone, physical_address, N)) {
       raise(ExceptionCode::StoreAmoAccessFault, virtual_address);
@@ -3055,7 +3081,7 @@ function amo {
     Bits<PHYS_ADDR_WIDTH> physical_address = (CSR[misa].S == 1)
       ? translate(virtual_address, MemoryOperation::ReadModifyWrite, effective_ldst_mode(),
           encoding).paddr
-      : virtual_address;
+      : bare_physical_address(virtual_address, ExceptionCode::StoreAmoAccessFault);
 
     # the same physical-address, PMA-backing and PMP checks every other access makes. An AMO both
     # reads and writes the location, so it needs read AND write permission; whichever is missing,
@@ -3116,7 +3142,7 @@ function write_memory_aligned {
 
     physical_address = (CSR[misa].S == 1)
       ? translate(virtual_address, MemoryOperation::Write, effective_ldst_mode(), encoding).paddr
-      : virtual_address;
+      : bare_physical_address(virtual_address, ExceptionCode::StoreAmoAccessFault);
 
     # may raise an exception
     access_check(physical_address, LEN, virtual_address, MemoryOperation::Write,
@@ -3162,7 +3188,7 @@ function write_memory {
 
       physical_address = (CSR[misa].S == 1)
         ? translate(virtual_address, MemoryOperation::Write, effective_ldst_mode(), encoding).paddr
-        : virtual_address;
+        : bare_physical_address(virtual_address, ExceptionCode::StoreAmoAccessFault);
 
       if (misaligned_is_atomic?(LEN, physical_address)) {
         access_check(physical_address, LEN, virtual_address, MemoryOperation::Write,
@@ -3181,7 +3207,7 @@ function write_memory {
         physical_address = (CSR[misa].S == 1)
           ? translate(virtual_address, MemoryOperation::Write, effective_ldst_mode(),
               encoding).paddr
-          : virtual_address;
+          : bare_physical_address(virtual_address, ExceptionCode::StoreAmoAccessFault);
         access_check(physical_address, LEN, virtual_address, MemoryOperation::Write,
             ExceptionCode::StoreAmoAccessFault);
       }
@@ -3212,7 +3238,7 @@ function write_memory_xlen_aligned {
 
     physical_address = (CSR[misa].S == 1)
       ? translate(virtual_address, MemoryOperation::Write, effective_ldst_mode(), encoding).paddr
-      : virtual_address;
+      : bare_physical_address(virtual_address, ExceptionCode::StoreAmoAccessFault);
 
     # may raise an exception
     access_check(physical_address, xlen(), virtual_address, MemoryOperation::Write,

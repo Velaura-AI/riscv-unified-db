@@ -15,7 +15,7 @@ function fetch_memory_aligned_16 {
     if (CSR[misa].S == 1) {
       result = translate(virtual_address, MemoryOperation::Fetch, mode(), virtual_address);
     } else {
-      result.paddr = virtual_address;
+      result.paddr = bare_physical_address(virtual_address, ExceptionCode::InstructionAccessFault);
     }
 
     # may raise an exception
@@ -38,7 +38,7 @@ function fetch_memory_aligned_32 {
     if (CSR[misa].S == 1) {
       result = translate(virtual_address, MemoryOperation::Fetch, mode(), virtual_address);
     } else {
-      result.paddr = virtual_address;
+      result.paddr = bare_physical_address(virtual_address, ExceptionCode::InstructionAccessFault);
     }
 
     # may raise an exception
