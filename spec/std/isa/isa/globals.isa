@@ -1393,8 +1393,9 @@ function access_ok {
     effects.
   }
   body {
-    # check if this is a valid physical address
-    if (paddr > ((1 `<< PHYS_ADDR_WIDTH) - access_size)) {
+    # check if this is a valid physical address: the last byte, paddr + access_size/8 - 1, is
+    # inside the physical address space (access_size is in bits, paddr in bytes)
+    if (paddr > ((1 `<< PHYS_ADDR_WIDTH) - (access_size / 8))) {
       return false;
     }
 
